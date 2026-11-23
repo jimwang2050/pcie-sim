@@ -32,7 +32,7 @@ import { buildFlitGen6 } from '../js/scenarios/flit_gen6.js';
 import { buildEnumeration } from '../js/scenarios/enumeration.js';
 import { interpretEvent } from '../js/core/event_info.js';
 import { inspectorHtml } from '../js/ui/panels.js';
-import { pmModel, archInfo, doeModel, ideModel, tdispModel } from '../js/ui/models.js';
+import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel } from '../js/ui/models.js';
 
 test('TS1 有序集编解码往返一致', () => {
   const pkt = buildOrderedSet('TS1', { gen: 3, width: 8, nFts: 12, laneNumbers: [0, 1, 2, 3, 4, 5, 6, 7] });
@@ -464,6 +464,27 @@ test('TDISP 典型模型：Figure 11-2 架构、状态机、能力与报告', ()
   assert.ok(archInfo('tdisp', 'tdisp-atc', {}, null), 'ATC 缺少说明');
   const fm = tdispModel({ link: { gen: 6, width: 16, flitMode: true } });
   assert.ok(fm.includes('OHC-C 的 T 位'), 'Flit 模式应说明 T 位在 OHC-C 中');
+});
+
+test('MCTP 典型模型：VDM 封包、发现与枚举', () => {
+  const html = mctpModel({ link: { gen: 4, width: 8, flitMode: false } });
+  for (const text of ['MCTP', 'Bus Owner', 'PCIe VDM', 'SMBus',
+    'Destination EID', 'Source EID', 'SOM', 'EOM', '1AB4h', '0000b',
+    'Discovery Notify', 'Prepare for Endpoint Discovery', 'Endpoint Discovery',
+    'Set Endpoint ID', 'Discovered', 'TRECLAIM', 'MT2', 'Allocate Endpoint IDs',
+    '16 B', '5 B', '37.5%', 'Figure 1', 'Figure 2', 'Figure 3']) {
+    assert.ok(html.includes(text), `MCTP 模型缺少 ${text}`);
+  }
+  assert.ok(html.includes('data-arch="mctp-busowner"'), 'MCTP Bus Owner 应可点击');
+  assert.ok(html.includes('data-arch="mctp-pkt-vdm"'), 'VDM 头应可点击');
+  assert.ok(html.includes('data-arch="mctp-fig1"'), 'Figure 1 按钮应存在');
+  const bo = archInfo('mctp', 'mctp-busowner', {}, null);
+  assert.ok(bo && bo.formula.some((f) => f.includes('EID')), 'Bus Owner 浮窗缺少 EID 分配');
+  const fig3 = archInfo('mctp', 'mctp-fig3', {}, null);
+  assert.ok(fig3 && fig3.figure.includes('OHC-A4'), 'Figure 3 弹窗缺少 OHC-A4 布局');
+  assert.ok(archInfo('mctp', 'mctp-pkt-mctp', {}, null), 'MCTP 头浮窗缺失');
+  const fm = mctpModel({ link: { gen: 6, width: 16, flitMode: true } });
+  assert.ok(fm.includes('FM：OHC-A4 / OHC-C'), 'Flit 模式应使用 OHC 指示');
 });
 
 test('LTSSM 状态说明覆盖 11 个顶层状态', () => {

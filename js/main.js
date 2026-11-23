@@ -34,7 +34,7 @@ import { eyeSvg, pam4UiSvg } from './ui/eye.js';
 import { GEN_RATE } from './core/packet.js';
 import {
   eqModel, cdrModel, pllModel, genModel, pmModel, rasModel, orderingModel,
-  doeModel, ideModel, tdispModel, archInfo,
+  doeModel, ideModel, tdispModel, mctpModel, archInfo,
   L_STATE_ROWS, D_DEF, P_DEF, PM_LAYERS,
 } from './ui/models.js';
 import { renderCfgLayout, renderCfgFieldDetail } from './ui/cfg_layout.js';
@@ -550,6 +550,9 @@ function modelHtml(kind) {
   if (kind === 'tdisp') {
     return tdispModel({ link: sim.link.snapshot() });
   }
+  if (kind === 'mctp') {
+    return mctpModel({ link: sim.link.snapshot() });
+  }
   return eqModel(s, eqPhasePreview);
 }
 
@@ -655,6 +658,8 @@ function showInfoPop(anchorEl, innerHTML) {
     pop.style.left = `${dockRight ? cr.right + gap : cr.left - gap - pop.offsetWidth}px`;
     pop.style.top = `${Math.max(margin, top)}px`;
   } else {
+    // 无侧边停靠位时，带示意图的浮窗需要固定宽度，否则缩略图会被压到无法阅读
+    if (hasFigure) pop.style.width = `${Math.min(maxW, window.innerWidth - 2 * margin)}px`;
     const w = pop.offsetWidth;
     const h = pop.offsetHeight;
     const left = Math.min(Math.max(margin, r.left + r.width / 2 - w / 2), window.innerWidth - w - margin);
@@ -761,6 +766,10 @@ function openIdeModel() {
 
 function openTdispModel() {
   openModel('tdisp', '典型模型 · TDISP TEE 设备接口');
+}
+
+function openMctpModel() {
+  openModel('mctp', '典型模型 · MCTP 管理组件传输');
 }
 
 const SCENARIO_MECH = {
@@ -1685,6 +1694,7 @@ modelMenuList.addEventListener('click', (e) => {
     doe: openDoeModel,
     ide: openIdeModel,
     tdisp: openTdispModel,
+    mctp: openMctpModel,
     eye: openEye,
     bert: openBert,
     compare: openCompare,

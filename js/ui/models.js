@@ -2649,6 +2649,324 @@ export function tdispModel(ctx = {}) {
       设备内部的隔离、密钥保护与 PF 防篡改属于设备安全架构，规范只给出要求，不规定实现。</p>`;
 }
 
+/* ---------- MCTP：管理组件传输协议（DSP0236 / DSP0238） ---------- */
+
+const MCTP_BACKGROUND = [
+  ['规范分层', 'DSP0236（MCTP Base）+ DSP0238（PCIe VDM 绑定）+ DSP0237（SMBus 绑定）+ DSP0239（介质标识）'],
+  ['定位', '与操作系统无关的平台管理传输；上电前即可用于带内 / 带外管理'],
+  ['承载协议', 'MCTP Control、PLDM、NC-SI、SPDM、厂商 VDM'],
+  ['寻址', '8-bit EID 逻辑地址；Bus Owner 负责分配；PCIe 物理地址用 Requester ID'],
+  ['封包', 'SOM / EOM + Packet Sequence + Msg Tag 支持多包消息与请求 / 响应匹配'],
+  ['介质', 'PCIe VDM、SMBus、I3C、串口等；跨介质必须经 Bus Owner 转发'],
+];
+
+const MCTP_VDM_FIELDS = [
+  ['Fmt / Type', 'Fmt = 11b；Type[4:3] = 10b，Type[2:0] = 路由', 'Route to RC 000b / Route by ID 010b / Broadcast 011b'],
+  ['TC / Attr / TD', 'TC = 000b；Attr = 00b 或 01b；TD 按 ECRC 能力设置', 'MCTP 固定使用 TC0'],
+  ['Length', 'PCIe VDM Data 的 DW 数', '至少支持基线 64 B（16 DW）'],
+  ['Requester ID', '发送端 BDF / ARI', '端点捕获它作为物理地址'],
+  ['Target ID', '目的 BDF / ARI', '仅 Route by ID 有效；其它路由忽略'],
+  ['Vendor ID', '1AB4h（DMTF）', '高字节在 Byte 10'],
+  ['Message Code', '0111_1111b', 'Type 1 VDM'],
+  ['MCTP VDM Code', '0000b', '与其它 DMTF VDM 区分'],
+  ['Pad Len', '0–3 字节 00h', '把 VDM Data 补齐到 DWORD'],
+];
+
+const MCTP_HDR_FIELDS = [
+  ['Hdr Version', '4 bit', '0001b = MCTP Base + 本 PCIe VDM 绑定'],
+  ['Destination EID', '8 bit', '00h = Null，FFh = Broadcast'],
+  ['Source EID', '8 bit', '未分配 EID 时为 Null'],
+  ['SOM / EOM', '各 1 bit', '消息起始 / 结束；多包消息中间包的 EOM=0'],
+  ['Packet Sequence', '2 bit', '同一消息内的包序号'],
+  ['Msg Tag / TO', '3 bit + 1 bit', '消息标签与所有权，用于匹配请求 / 响应'],
+  ['IC', '1 bit', '完整性检查字段存在标志'],
+  ['Message Type', '8 bit', '00h = MCTP Control；其它为 PLDM / NC-SI / SPDM / 厂商'],
+];
+
+const MCTP_ROUTING = [
+  ['Route to Root Complex（000b）', 'Discovery Notify、对 Broadcast 请求的响应', '端点 → Bus Owner；其它情况可忽略目的 EID'],
+  ['Route by ID（010b）', '端点之间、Bus Owner 发给单个端点', '必须给出 Target ID；目的地 EID = FFh 时丢弃'],
+  ['Broadcast from RC（011b）', 'Prepare / Endpoint Discovery', '目的 EID = FFh；其它消息使用该路由应丢弃'],
+];
+
+const MCTP_DISCOVERY = [
+  ['Discovery Notify', 'Route to RC', 'Dest = Null', '总线号 / 段号变化后上报；源 EID 可为 Null'],
+  ['Discovery Notify Response', 'Route by ID', 'Dest = Null', 'Bus Owner 确认收到'],
+  ['Prepare for Endpoint Discovery', 'Broadcast', 'Dest = FFh', '所有端点把 Discovered 置为 0；建议重试 MN1 次'],
+  ['Endpoint Discovery', 'Broadcast', 'Dest = FFh', '只有 Discovered = 0 的端点响应'],
+  ['Endpoint Discovery Response', 'Route to RC', 'Dest = Bus Owner EID', '携带端点物理地址与能力'],
+  ['Set Endpoint ID', 'Route by ID', 'Dest = Null 或旧 EID', 'Bus Owner 分配 EID；端点置 Discovered = 1'],
+];
+
+const MCTP_TIMING = [
+  ['MT1', '≤120 ms', '请求接收结束到响应开始'],
+  ['MT2', '≥ MT1 + 2×MT3（≈126 ms），≤ MT4', '重试前最短等待'],
+  ['MT3', '≤3 ms', '单跳传输延迟'],
+  ['MT3a', '≤100 ms', '多包消息的包间隔'],
+  ['MT4', '5–6 s', 'Instance ID 过期 / 响应窗口'],
+  ['TRECLAIM', '5 s', '端点无响应超过该时间后可回收 EID'],
+  ['MN1', '2 次重试（共 3 次）', 'Prepare / 控制请求重试次数'],
+];
+
+function mctpBox(x, y, w, h, title, sub, color, key) {
+  const ty = y + Math.round(h * 0.38);
+  const sy = y + Math.round(h * 0.62);
+  return `<g class="arch-link" data-arch="${key}" role="button" tabindex="0" aria-label="${title}">
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#0c1729" stroke="${color}"/>
+    <text class="blk-title" x="${x + w / 2}" y="${ty}" text-anchor="middle">${title}</text>
+    <text class="blk-expr" x="${x + w / 2}" y="${sy}" text-anchor="middle" style="fill:${color}">${sub}</text>
+  </g>`;
+}
+
+function mctpArch() {
+  return `<svg class="model-svg" viewBox="0 0 720 450" xmlns="http://www.w3.org/2000/svg">
+    <rect x="8" y="24" width="502" height="224" rx="14" fill="rgba(30,58,95,0.12)"
+      stroke="#2b4162" stroke-dasharray="7 5"/>
+    <text class="arch-note" x="18" y="40">RISC-V Server SoC / Host</text>
+
+    ${mctpBox(20, 54, 150, 50, 'Management Firmware', '平台管理', '#f87171', 'mctp-fw')}
+    ${mctpBox(20, 120, 150, 50, 'Bus Owner Proxy', '代 BMC 转发', '#34d399', 'mctp-proxy')}
+    ${mctpBox(190, 120, 110, 50, 'MCTP Stack', '组包 / 路由', '#34d399', 'mctp-hoststack')}
+    ${mctpBox(320, 54, 120, 46, 'PCIe RC #1', 'Root Complex', '#38bdf8', 'mctp-rc1')}
+    ${mctpBox(320, 166, 120, 46, 'PCIe RC #2', 'Root Complex', '#38bdf8', 'mctp-rc2')}
+
+    <line x1="95" y1="104" x2="95" y2="116" stroke="#34d399" stroke-width="1.3"/>
+    <polygon points="95,120 91,112 99,112" fill="#34d399"/>
+    <line x1="170" y1="145" x2="186" y2="145" stroke="#34d399" stroke-width="1.3"/>
+    <polygon points="190,145 182,141 182,149" fill="#34d399"/>
+    <line x1="300" y1="145" x2="310" y2="145" stroke="#38bdf8" stroke-width="1.3"/>
+    <line x1="310" y1="77" x2="310" y2="189" stroke="#38bdf8" stroke-width="1.3"/>
+    <line x1="310" y1="77" x2="316" y2="77" stroke="#38bdf8" stroke-width="1.3"/>
+    <polygon points="320,77 312,73 312,81" fill="#38bdf8"/>
+    <line x1="310" y1="189" x2="316" y2="189" stroke="#38bdf8" stroke-width="1.3"/>
+    <polygon points="320,189 312,185 312,193" fill="#38bdf8"/>
+
+    ${mctpBox(530, 54, 170, 64, 'PCIe EP', 'MCTP Sensor', '#34d399', 'mctp-ep1')}
+    ${mctpBox(530, 150, 170, 84, 'PCIe EP', 'MCTP + SMBus Sensor', '#34d399', 'mctp-ep2')}
+    <line x1="440" y1="77" x2="526" y2="77" stroke="#22d3ee" stroke-width="1.4"/>
+    <polygon points="530,77 522,73 522,81" fill="#22d3ee"/>
+    <text class="arch-label" x="483" y="70" text-anchor="middle" style="fill:#22d3ee">PCIe VDM</text>
+    <line x1="440" y1="189" x2="526" y2="189" stroke="#22d3ee" stroke-width="1.4"/>
+    <polygon points="530,189 522,185 522,193" fill="#22d3ee"/>
+    <text class="arch-label" x="483" y="182" text-anchor="middle" style="fill:#22d3ee">PCIe VDM</text>
+
+    <rect x="8" y="282" width="704" height="132" rx="14" fill="rgba(52,211,153,0.05)"
+      stroke="#2b4162" stroke-dasharray="7 5"/>
+    <text class="arch-note" x="18" y="298">BMC Management SoC（MCTP Bus Owner）</text>
+
+    ${mctpBox(20, 308, 120, 50, 'PCIe EP', 'BMC 侧端点', '#38bdf8', 'mctp-bmcep')}
+    ${mctpBox(160, 308, 110, 50, 'MCTP Stack', 'mctp 内核 / 用户态', '#34d399', 'mctp-bmcstack')}
+    ${mctpBox(290, 308, 210, 50, 'OpenBMC（mctpd）', 'Bus Owner · EID 分配 · 路由表', '#a78bfa', 'mctp-busowner')}
+    ${mctpBox(520, 308, 90, 50, 'SMBus', '带外管理', '#fbbf24', 'mctp-smbus')}
+    ${mctpBox(630, 308, 70, 50, 'LAN', 'Redfish', '#94a3b8', 'mctp-lan')}
+
+    <line x1="140" y1="333" x2="156" y2="333" stroke="#38bdf8" stroke-width="1.3"/>
+    <polygon points="160,333 152,329 152,337" fill="#38bdf8"/>
+    <line x1="270" y1="333" x2="286" y2="333" stroke="#34d399" stroke-width="1.3"/>
+    <polygon points="290,333 282,329 282,337" fill="#34d399"/>
+    <line x1="500" y1="333" x2="516" y2="333" stroke="#fbbf24" stroke-width="1.3"/>
+    <polygon points="520,333 512,329 512,337" fill="#fbbf24"/>
+
+    <path d="M380,212 L380,262 L395,262 L395,304" fill="none" stroke="#94a3b8"
+      stroke-width="1.3" stroke-dasharray="5 4"/>
+    <polygon points="395,308 391,300 399,300" fill="#94a3b8"/>
+    <text class="arch-label" x="403" y="266" style="fill:#94a3b8">PCIe Interface（Host ↔ BMC）</text>
+
+    <path d="M660,234 L660,264 L560,264 L560,304" fill="none" stroke="#fbbf24" stroke-width="1.3"/>
+    <polygon points="560,308 556,300 564,300" fill="#fbbf24"/>
+    <text class="arch-label" x="594" y="258" text-anchor="middle" style="fill:#fbbf24">SMBus</text>
+
+    <text class="arch-note" x="10" y="434">MCTP 端点通过 PCIe VDM 或 SMBus 接入；跨介质的消息必须经 Bus Owner 转发，PCIe 路由对 MCTP 透明。</text>
+  </svg>`;
+}
+
+function mctpPacketSvg() {
+  const box = (x, y, w, h, title, sub, color, key) => `<g class="arch-link"${key
+    ? ` data-arch="${key}" role="button" tabindex="0" aria-label="${title}"` : ''}>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="#0c1729" stroke="${color}"/>
+    <text class="blk-title" x="${x + w / 2}" y="${y + 20}" text-anchor="middle">${title}</text>
+    <text class="blk-expr" x="${x + w / 2}" y="${y + 36}" text-anchor="middle" style="fill:${color}">${sub}</text>
+  </g>`;
+  return `<svg class="model-svg" viewBox="0 0 720 240" xmlns="http://www.w3.org/2000/svg">
+    <text class="arch-label" x="20" y="26" style="fill:#7b93b1">MCTP over PCIe VDM（Non-Flit Mode）· 点字段查看 Figure 1 / 2 / 3 布局</text>
+
+    ${box(16, 40, 210, 54, 'PCIe VDM Header', '16 B · Fmt/Type/TC/Length/ID', '#38bdf8', 'mctp-pkt-vdm')}
+    ${box(234, 40, 92, 54, 'MCTP Header', '5 B · EID / Tag', '#a78bfa', 'mctp-pkt-mctp')}
+    ${box(334, 40, 240, 54, 'Message Payload', 'N B · DWORD 对齐', '#fbbf24')}
+    ${box(582, 40, 50, 54, 'Pad', '0–3 B', '#94a3b8')}
+    ${box(640, 40, 64, 54, 'Trailer', 'ECRC / MAC', '#34d399', 'mctp-pkt-trailer')}
+
+    <text class="arch-note" x="16" y="120">VDM Header：Fmt=11b、Type=10b + 路由、TC=000b、Length 以 DW 计、Requester / Target ID、Vendor ID=1AB4h、Message Code=7Fh、MCTP VDM Code=0000b。</text>
+    <text class="arch-note" x="16" y="138">MCTP Header：Hdr Version、Destination / Source EID、SOM / EOM、Packet Sequence、Msg Tag / TO、IC、Message Type（00h = MCTP Control）。</text>
+    <text class="arch-note" x="16" y="156">Payload 跨多个包时由 SOM=1 的首包开始、EOM=1 的末包结束；中间包 EOM=0，包间最多间隔 MT3a（100 ms）。</text>
+    <text class="arch-note" x="16" y="174">基线传输单元 64 B，对应 VDM Data 最多 16 DW；实现可以支持更大的 DWORD 对齐传输单元。</text>
+    <text class="arch-note" x="16" y="192">Trailer 可选：ECRC 4 B，或 IDE MAC 12 B / MAC + PCRC 16 B；MCTP over IDE 时由 OHC-C 指示。</text>
+    <text class="arch-note" x="16" y="210">Pad 用于把 VDM Data 补齐到 DWORD；只有 EOM=1 的末包允许不足传输单元，因此通常只有末包需要 Pad。</text>
+  </svg>`;
+}
+
+/** Figure 1 / 2 / 3 的布局缩略图（用于点击弹窗）。 */
+function mctpLayoutFigure(kind) {
+  const layouts = {
+    nfm: [['VDM Header', '16 B', 110, '#38bdf8'], ['MCTP Hdr', '5 B', 60, '#a78bfa'],
+      ['Payload', 'N B', 170, '#fbbf24'], ['Pad', '0–3 B', 52, '#94a3b8'], ['ECRC', '4 B 可选', 70, '#34d399']],
+    fm: [['VDM Base', '3–7 DW', 100, '#38bdf8'], ['OHC', '可选', 52, '#22d3ee'], ['MCTP Hdr', '5 B', 62, '#a78bfa'],
+      ['Payload', 'N B', 150, '#fbbf24'], ['Pad', '0–3 B', 52, '#94a3b8'], ['Trailer', 'TS 指示', 70, '#34d399']],
+    ide: [['VDM Base', '3–7 DW', 96, '#38bdf8'], ['OHC-A4', 'Segment', 62, '#22d3ee'], ['OHC-C', 'IDE', 56, '#22d3ee'],
+      ['MCTP Hdr', '5 B', 64, '#a78bfa'], ['Payload', 'N B', 120, '#fbbf24'], ['Trailer', 'MAC/PCRC', 84, '#34d399']],
+  }[kind];
+  let x = 12;
+  const boxes = layouts.map(([title, sub, w, color]) => {
+    const out = `<rect x="${x}" y="18" width="${w}" height="40" rx="5" fill="#0c1729" stroke="${color}"/>
+      <text class="blk-title" x="${x + w / 2}" y="36" text-anchor="middle">${title}</text>
+      <text class="blk-expr" x="${x + w / 2}" y="50" text-anchor="middle" style="fill:${color}">${sub}</text>`;
+    x += w + 8;
+    return out;
+  }).join('');
+  const note = kind === 'nfm'
+    ? 'NFM：16 B VDM Header + 5 B MCTP Header；无 OHC，可选 ECRC。'
+    : kind === 'fm'
+      ? 'FM 单段：VDM Header Base + 可选 OHC；Trailer 大小由 TS 指示（无 / ECRC / IDE MAC）。'
+      : 'FM 跨段 + IDE：OHC-A4 目的 Segment、OHC-C 源 Segment 与 IDE 参数；Trailer 为 MAC 或 MAC+PCRC。';
+  return `<svg viewBox="0 0 560 110" xmlns="http://www.w3.org/2000/svg">
+    ${boxes}
+    <text class="arch-note" x="12" y="82">${note}</text>
+    <text class="arch-note" x="12" y="100">按 Byte 顺序从左到右；Payload 结束后按需补齐 Pad。</text>
+  </svg>`;
+}
+
+function mctpDiscoverySvg() {
+  const A = 170;
+  const B = 560;
+  const steps = [
+    [60, true, '#38bdf8', '① Discovery Notify（Route to RC, Dest=Null）'],
+    [94, false, '#34d399', '② Discovery Notify Response（Route by ID）'],
+    [128, false, '#38bdf8', '③ Prepare for Endpoint Discovery（Broadcast, Dest=0xFF）'],
+    [162, false, '#38bdf8', '④ Endpoint Discovery（Broadcast, Dest=0xFF）'],
+    [196, true, '#34d399', '⑤ Endpoint Discovery Response（Route to RC）'],
+    [230, false, '#38bdf8', '⑥ Set Endpoint ID（Route by ID, Dest=Null / 旧 EID）'],
+    [264, true, '#34d399', '⑦ Set Endpoint ID Response → Discovered=1'],
+  ];
+  const msg = (y, i, toOwner, color, label) => {
+    const t0 = 0.03 + i * 0.11;
+    const a = t0.toFixed(3);
+    const b = (t0 + 0.012).toFixed(3);
+    const c = (t0 + 0.065).toFixed(3);
+    const d = (t0 + 0.077).toFixed(3);
+    const from = toOwner ? A : B;
+    const to = toOwner ? B : A;
+    const tip = toOwner ? B : A;
+    const dir = toOwner ? 1 : -1;
+    return `<line x1="${from}" y1="${y}" x2="${to}" y2="${y}" stroke="${color}" stroke-width="1.3"/>
+      <polygon points="${tip},${y} ${tip - 7 * dir},${y - 3.5} ${tip - 7 * dir},${y + 3.5}" fill="${color}"/>
+      <text class="arch-label" x="${(A + B) / 2}" y="${y - 7}" text-anchor="middle" style="fill:${color}">${label}</text>
+      <g opacity="0">
+        <animate attributeName="opacity" values="0;0;1;1;0;0"
+          keyTimes="0;${a};${b};${c};${d};1" dur="9s" repeatCount="indefinite"/>
+        <circle r="3" fill="${color}"><animateMotion dur="9s" repeatCount="indefinite" calcMode="linear"
+          keyTimes="0;${a};${c};1" keyPoints="0;0;1;1" path="M${from},${y} L${to},${y}"/></circle>
+      </g>`;
+  };
+  return `<svg class="model-svg" viewBox="0 0 720 330" xmlns="http://www.w3.org/2000/svg">
+    <line x1="${A}" y1="42" x2="${A}" y2="290" stroke="#22314c" stroke-dasharray="4 4"/>
+    <line x1="${B}" y1="42" x2="${B}" y2="290" stroke="#22314c" stroke-dasharray="4 4"/>
+    <rect x="${A - 44}" y="18" width="88" height="22" rx="6" fill="#0c1729" stroke="#34d399"/>
+    <text class="blk-title" x="${A}" y="33" text-anchor="middle">MCTP 端点</text>
+    <rect x="${B - 44}" y="18" width="88" height="22" rx="6" fill="#0c1729" stroke="#a78bfa"/>
+    <text class="blk-title" x="${B}" y="33" text-anchor="middle">Bus Owner</text>
+
+    ${steps.map(([y, toOwner, color, label], i) => msg(y, i, toOwner, color, label)).join('')}
+    <text class="arch-note" x="10" y="312">Partial discovery 跳过 ③，直接由 Discovery Notify / 热插拔触发 ④；重试次数 MN1 = 2（共 3 次）。</text>
+  </svg>`;
+}
+
+/** MCTP 模型：管理面背景、VDM 封包、发现与枚举。 */
+export function mctpModel(ctx = {}) {
+  const link = ctx.link || {};
+  const gen = link.gen ?? 4;
+  const width = link.width ?? 8;
+  const flit = !!link.flitMode;
+  const vdm = 16;
+  const mhdr = 5;
+  const overhead = (payload) => {
+    const raw = vdm + mhdr + payload;
+    const aligned = Math.ceil(raw / 4) * 4;
+    return { raw, aligned, pct: ((aligned - payload) / payload * 100).toFixed(1) };
+  };
+  const o64 = overhead(64);
+  const o128 = overhead(128);
+  return `<div class="model-head">
+      <span class="model-badge">MCTP · 管理组件传输</span>
+      Gen${gen} ×${width} · ${flit ? 'FM：OHC-A4 / OHC-C' : 'NFM：VDM 头'} · PCIe VDM / SMBus
+    </div>
+
+    ${sect('参考架构', 'BMC 中的 Bus Owner 管理整条 MCTP 总线；Host 用 Bus Owner Proxy 转发；端点通过 PCIe VDM 或 SMBus 接入 · 点击方块查看细节')}
+    ${mctpArch()}
+
+    ${sect('技术背景', 'MCTP 是平台管理的轻量消息传输，不依赖操作系统，也不等同于 PCIe 路由')}
+    ${stateTable(['主题', '说明'], MCTP_BACKGROUND)}
+    <p class="hint">MCTP 只定义消息、端点与路由；PCIe 总线枚举、TLP 路由仍由 PCIe 负责。MCTP over PCIe VDM 用 Type 1 VDM 承载，
+      与 DOE（配置空间邮箱）是两条不同的带内管理通路。</p>
+
+    ${sect('封装机制', 'PCIe VDM Header + MCTP Header + Payload + Pad + 可选 Trailer')}
+    ${demo(mctpPacketSvg(), 'MCTP 消息被整体放进 PCIe Type 1 VDM 的 Data 区；VDM 头负责 PCIe 路由，MCTP 头负责端点寻址与分包。', [
+    '<i class="sw blue"></i>VDM Header：Fmt/Type/TC/Length/Requester/Target/Vendor ID，决定 TLP 怎么走。',
+    '<i class="sw amber"></i>MCTP Header：EID、SOM/EOM、Seq、Tag、Message Type，决定消息交给哪个端点。',
+    '<i class="sw green"></i>Payload：可跨多个包；末包用 Pad 补齐到 DWORD。',
+    '可选 Trailer：ECRC 或 IDE MAC / PCRC；与 IDE 模型共用同一条保护链路。',
+  ])}
+    ${stateTable(['VDM 字段', '取值 / 格式', '说明'], MCTP_VDM_FIELDS)}
+    ${stateTable(['MCTP 头字段', '宽度', '含义'], MCTP_HDR_FIELDS)}
+    <div class="head-actions" style="margin-top:8px">
+      <button class="target-chip" type="button" data-arch="mctp-fig1">Figure 1 · NFM</button>
+      <button class="target-chip" type="button" data-arch="mctp-fig2">Figure 2 · FM 单段</button>
+      <button class="target-chip" type="button" data-arch="mctp-fig3">Figure 3 · FM 跨段 / IDE</button>
+    </div>
+    <p class="hint">弹窗对应 DSP0238 Figure 1（Non-Flit）、Figure 2（Flit Mode within a segment）、Figure 3（Flit Mode across segments and/or with IDE）。</p>
+    ${formula([
+    '总长度 = VDM Header 16 B + MCTP Header 5 B + Payload + Pad（+ 可选 Trailer）',
+    `64 B 消息：${o64.raw} B → 对齐 ${o64.aligned} B，开销 ${o64.pct}%`,
+    `128 B 消息：${o128.raw} B → 对齐 ${o128.aligned} B，开销 ${o128.pct}%`,
+    '发现轮数 ≈ ⌈端点数 / Bus Owner 缓冲⌉；每轮等待 MT2（≈126 ms）',
+  ], `当前链路 Gen${gen} ×${width}：MCTP 消息通常只有几十到几百字节，16 B VDM 头 + 5 B MCTP 头的固定开销占比明显；
+     这也是 MCTP 适合管理面、不适合大数据搬运的原因。`)}
+
+    ${sect('路由与物理地址', 'MCTP 的 EID 是逻辑地址；PCIe 的 BDF / ARI 是物理地址，两者由 Bus Owner 建立映射')}
+    ${stateTable(['PCIe 路由', '使用场景', '约束'], MCTP_ROUTING)}
+    <p class="hint">Non-Flit Mode 的物理地址是 2 B BDF 或 2 B ARI；Flit Mode 增加 Segment，变成 3 B。端点收到 Set Endpoint ID 时
+      必须记录 Requester ID 与源 EID，之后才能正确回包。跨 PCIe 与 SMBus 的消息必须经 Bus Owner 的桥 / 路由表转发。</p>
+
+    ${sect('发现（Discovery）', '端点用 Discovery Notify 宣告「我需要 EID」；Bus Owner 用 Discovered 标志筛选未分配端点')}
+    ${stateTable(['消息', '路由', '目的 EID', '作用'], MCTP_DISCOVERY)}
+    <p class="hint">端点在 PCIe 总线号 / 段号变化后、首次出现、丢失 EID、或超过 TRECLAIM（5 s）无法响应控制请求时，
+      会把 Discovered 置为 0。只有 Discovered=0 的端点才响应 Endpoint Discovery；Set Endpoint ID 后置 1。</p>
+
+    ${sect('枚举（Enumeration）', '完整枚举会先广播 Prepare，再反复广播 Endpoint Discovery 直到没有新响应')}
+    ${demo(mctpDiscoverySvg(), '完整枚举：Prepare 清标志 → Endpoint Discovery 收集响应 → 逐个 Set Endpoint ID；partial 枚举跳过 Prepare。', [
+    '<i class="sw blue"></i>① / ②：端点上报物理地址变化，Bus Owner 回应。',
+    '<i class="sw amber"></i>③：Broadcast 清掉所有端点的 Discovered 标志（建议重试 MN1 次）。',
+    '<i class="sw green"></i>④ / ⑤：只有未发现端点响应，Bus Owner 收集物理地址。',
+    '⑥ / ⑦：按物理地址逐个分配 EID；端点记录 RID 与源 EID，之后可 Route by ID 通信。',
+  ])}
+    ${stateTable(['步骤', '动作'], [
+    ['1', '广播 Prepare for Endpoint Discovery，建议重试 2 次；不要求收齐响应'],
+    ['2', '等待 MT2（≈126 ms），让所有端点处理完 Prepare'],
+    ['3', '广播 Endpoint Discovery；只有 Discovered=0 的端点响应'],
+    ['4', '对每个响应发送 Set Endpoint ID（Route by ID），端点置 Discovered=1'],
+    ['5', '若第 3 步收到响应，重复 3–4；MT2 内无响应则枚举结束'],
+  ])}
+    <p class="hint">Partial 枚举用于热插拔或物理地址变化：跳过 Prepare，直接 Endpoint Discovery，避免清掉已发现端点的标志。
+      Bus Owner 应保存 EID 与唯一标识的映射，地址变化时尽量分配回原 EID；新总线还需先通过 Allocate Endpoint IDs 取得 EID 池。</p>
+
+    ${sect('时序与重试', 'MCTP 控制消息的公共时限')}
+    ${stateTable(['参数', '取值', '含义'], MCTP_TIMING)}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有实现 MCTP 协议栈、VDM 收发或 EID 分配，也不重放发现 / 枚举事件；模型只解释协议与流程。
+      MCTP 可以承载 SPDM / IDE_KM（与 DOE 并列），也是 BMC 带外管理（PLDM / NC-SI）的基础；
+      设备侧的 MCTP 实现通常与 PCIe 功能、SMBus 从机以及管理固件一起设计，这部分属于实现细节，不在本模型展开。</p>`;
+}
+
 /* ---------- 架构方块说明：点击方块弹出公式与物理含义 ---------- */
 
 const ARCH_INFO = {
@@ -3695,6 +4013,192 @@ const ARCH_INFO = {
       ],
       meaning: 'nonce 校验保证 LOCK 与 START 发生在同一个 SPDM 安全会话内，防止中间人拼接两次合法交互。',
       value: '仅 CONFIG_LOCKED 合法',
+    },
+  },
+  mctp: {
+    'mctp-fw': {
+      title: 'Management Firmware · Host',
+      kind: '软件',
+      io: '平台管理 ↔ MCTP',
+      formula: ['收集主机侧传感器 / 事件', '经 Bus Owner Proxy 与 BMC 交换消息'],
+      meaning: '主机管理固件把本地状态提供给 BMC；它不直接分配 EID，跨总线通信由 Bus Owner 负责。',
+      value: '平台管理',
+    },
+    'mctp-proxy': {
+      title: 'Bus Owner Proxy',
+      kind: '软件',
+      io: 'Host MCTP ↔ BMC Bus Owner',
+      formula: ['把 Host 侧请求转发给 BMC 的 Bus Owner', '缓存返回结果'],
+      meaning: 'Bus Owner 位于 BMC 时，Host 侧需要一个代理把 Route to RC 的消息送到 BMC；具体实现不在 DSP0238 范围内。',
+      value: '代 BMC 转发',
+    },
+    'mctp-hoststack': {
+      title: 'MCTP Stack · Host',
+      kind: '协议',
+      io: 'TLP ↔ 消息',
+      formula: ['PCIe VDM 组包 / 解包', 'EID 过滤与消息分片', 'MCTP Control / PLDM 上层'],
+      meaning: '协议栈负责把 MCTP 消息封装成 VDM，并按 EID 与 Message Type 分发给上层应用。',
+      value: '组包 / 路由',
+    },
+    'mctp-rc1': {
+      title: 'PCIe RC #1',
+      kind: '硬件',
+      io: 'Host ↔ EP',
+      formula: ['Route to RC / Route by ID / Broadcast', 'Requester ID 作为物理地址'],
+      meaning: 'MCTP 复用 PCIe 路由：Root Complex 负责把 VDM 转发到对应端点，MCTP 本身不配置 PCIe 总线。',
+      value: 'PCIe 路由',
+    },
+    'mctp-rc2': {
+      title: 'PCIe RC #2',
+      kind: '硬件',
+      io: 'Host ↔ EP',
+      formula: ['与 RC1 相同的 MCTP 规则', '每个 PF 独立维护 MCTP 状态'],
+      meaning: '一个设备有多个 PCIe 功能时，每个功能的 MCTP 通信相互独立；不能把 EID / 密钥混用。',
+      value: '独立功能',
+    },
+    'mctp-ep1': {
+      title: 'PCIe EP · MCTP Sensor',
+      kind: '硬件',
+      io: 'PCIe VDM ↔ MCTP',
+      formula: ['接收 Broadcast / Route by ID', '用 Discovery Notify 申请 EID', '在 Set Endpoint ID 时记录 RID'],
+      meaning: '端点把传感器数据封装为 MCTP 消息；地址变化或首次上线时必须重新发现。',
+      value: 'MCTP 端点',
+    },
+    'mctp-ep2': {
+      title: 'PCIe EP · MCTP + SMBus',
+      kind: '硬件',
+      io: 'PCIe VDM / SMBus ↔ MCTP',
+      formula: ['同一端点可同时支持两种介质', '跨介质消息经 Bus Owner 转发'],
+      meaning: '双介质端点让 BMC 在主机下电时仍能通过 SMBus 访问；上电后切到 PCIe VDM 以获得更高带宽。',
+      value: '双介质',
+    },
+    'mctp-bmcep': {
+      title: 'BMC PCIe EP',
+      kind: '硬件',
+      io: 'Host ↔ BMC',
+      formula: ['BMC 作为 PCIe 端点接入 Host', '承载 BMC 与 Host 之间的管理流量'],
+      meaning: 'BMC 通过自己的 PCIe 端点与主机通信；它也可以作为 MCTP 端点参与发现。',
+      value: 'BMC 侧端点',
+    },
+    'mctp-bmcstack': {
+      title: 'MCTP Stack · BMC',
+      kind: '协议',
+      io: 'PCIe / SMBus ↔ mctpd',
+      formula: ['PCIe VDM 与 SMBus 两套绑定', '统一的消息队列与分片'],
+      meaning: 'BMC 协议栈同时接入 PCIe 与 SMBus，把不同介质上的消息汇聚给 mctpd 与上层服务。',
+      value: '双介质栈',
+    },
+    'mctp-busowner': {
+      title: 'OpenBMC mctpd · Bus Owner',
+      kind: '软件',
+      io: 'EID 分配 · 路由表',
+      formula: [
+        '维护 EID ↔ 物理地址映射',
+        '发起 Prepare / Endpoint Discovery / Set Endpoint ID',
+        '跨介质转发与 EID 回收（TRECLAIM 5 s）',
+      ],
+      meaning: 'Bus Owner 是整条 MCTP 总线的地址与路由权威；它可以位于 BMC、Host RC 或独立管理控制器中。',
+      value: 'EID / 路由权威',
+    },
+    'mctp-smbus': {
+      title: 'SMBus · 带外管理',
+      kind: '硬件',
+      io: 'BMC ↔ EP',
+      formula: ['MCTP over SMBus（DSP0237）', '主机下电仍可访问', '速率低但功耗低'],
+      meaning: 'SMBus 让 BMC 在主机不可用时仍能访问传感器；MCTP 消息格式相同，仅介质绑定不同。',
+      value: '带外通路',
+    },
+    'mctp-lan': {
+      title: 'LAN · Redfish / 带外管理',
+      kind: '接口',
+      io: 'BMC ↔ 管理网络',
+      formula: ['Redfish / IPMI 等管理协议', '与 MCTP 在上层解耦'],
+      meaning: 'LAN 是管理网络的出口；MCTP 负责设备内部管理总线，Redfish 负责外部管理接口。',
+      value: '管理网络',
+    },
+    'mctp-fig1': {
+      title: 'Figure 1 · MCTP over PCIe VDM（NFM）',
+      kind: '布局',
+      io: 'MCTP 消息 → PCIe TLP',
+      figure: mctpLayoutFigure('nfm'),
+      formula: [
+        'PCIe VDM Header：16 B（Fmt/Type/TC/ID/Vendor ID）',
+        'MCTP Transport Header：4 B + Message Type 1 B',
+        'Payload + Pad（0–3 B）',
+        '可选 TLP Digest / ECRC 4 B',
+        'IDE 时另加 IDE Prefix 与 3 DW MAC',
+      ],
+      meaning: 'Non-Flit Mode 用固定的 16 B VDM 头；MCTP 头紧接其后，没有 OHC，末端按需补 ECRC。',
+      value: '16 B + 5 B',
+    },
+    'mctp-fig2': {
+      title: 'Figure 2 · FM 单段（within a segment）',
+      kind: '布局',
+      io: 'MCTP 消息 → Flit Mode TLP',
+      figure: mctpLayoutFigure('fm'),
+      formula: [
+        'VDM Header Base：3–7 DW，Type 为 8 bit',
+        'OHC 可选：无 / OHC-C（IDE）',
+        'MCTP Header 5 B + Payload + Pad',
+        'Trailer 由 TS 指示：无 / ECRC 1 DW / IDE MAC 3 DW',
+      ],
+      meaning: 'Flit Mode 的头部由 Base + OHC 组成，单段通信不需要 OHC-A4；IDE 时 OHC-C 携带流与子流信息。',
+      value: 'FM · 单段',
+    },
+    'mctp-fig3': {
+      title: 'Figure 3 · FM 跨段 / IDE',
+      kind: '布局',
+      io: 'MCTP 消息 → 跨 Segment TLP',
+      figure: mctpLayoutFigure('ide'),
+      formula: [
+        'OHC-A4：Destination Segment + DSV',
+        'OHC-C：Requester Segment + RSV + IDE 参数',
+        'Trailer：IDE MAC 3 DW 或 MAC + PCRC 4 DW',
+        '跨段物理地址：Segment + BDF / ARI（3 B）',
+      ],
+      meaning: '跨 Segment 时必须带 OHC-A4 指明目的段；启用 IDE 时再用 OHC-C 与 MAC/PCRC 保护整条消息。',
+      value: 'FM · 跨段 / IDE',
+    },
+    'mctp-pkt-vdm': {
+      title: 'PCIe VDM Header',
+      kind: '字段',
+      io: '封装 MCTP 消息',
+      formula: [
+        'Fmt = 11b；Type = 10b + 路由',
+        'TC = 000b；Length 以 DW 计',
+        'Requester ID / Target ID = BDF 或 ARI',
+        'Vendor ID = 1AB4h；Message Code = 7Fh',
+        'MCTP VDM Code = 0000b；Pad Len = 0–3',
+      ],
+      meaning: 'VDM 头负责 PCIe 层的路由与识别；MCTP 只使用其中的 Type 1 VDM 与 DMTF Vendor ID。',
+      value: 'NFM 16 B',
+    },
+    'mctp-pkt-mctp': {
+      title: 'MCTP Transport Header',
+      kind: '字段',
+      io: '端点寻址与分包',
+      formula: [
+        'Hdr Version = 0001b',
+        'Destination / Source EID（各 8 bit）',
+        'SOM / EOM + Packet Sequence',
+        'Msg Tag / TO + IC',
+        'Message Type（00h = MCTP Control）',
+      ],
+      meaning: 'MCTP 头决定消息交给哪个端点、是否多包、以及请求与响应如何匹配。',
+      value: '5 B',
+    },
+    'mctp-pkt-trailer': {
+      title: 'Pad 与 Trailer',
+      kind: '字段',
+      io: '对齐与完整性',
+      formula: [
+        'Pad：0–3 个 00h，补齐到 DWORD',
+        'ECRC：4 B（可选）',
+        'IDE MAC：12 B',
+        'IDE MAC + PCRC：16 B',
+      ],
+      meaning: '只有 EOM=1 的末包可能不足传输单元而需要 Pad；Trailer 的大小在 FM 中由 TS 字段指示。',
+      value: '0–16 B',
     },
   },
 };

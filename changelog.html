@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>更新日志 · PCIe Trace</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230e1829'/%3E%3Ctext x='4' y='22' font-size='18' fill='%2338bdf8'%3EPT%3C/text%3E%3C/svg%3E">
+<script>
+  try {
+    const t = localStorage.getItem('pcie-sim-theme');
+    if (t === 'light') document.documentElement.dataset.theme = 'light';
+  } catch (e) { /* 忽略隐私模式下的存储异常 */ }
+</script>
+<style>
+  :root {
+    --bg: #070e1a;
+    --panel: #0e1829;
+    --panel-2: #0b1423;
+    --line: #1c2a44;
+    --text: #e2e8f0;
+    --muted: #8ba0bd;
+    --accent: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --violet: #a78bfa;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  [data-theme="light"] {
+    --bg: #f4f7fb;
+    --panel: #ffffff;
+    --panel-2: #eef3f9;
+    --line: #dbe4f0;
+    --text: #16233a;
+    --muted: #5b6f8c;
+    --accent: #0369a1;
+    --green: #047857;
+    --amber: #b45309;
+    --violet: #6d28d9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(1100px 520px at 10% -10%, rgba(56, 189, 248, 0.10), transparent 60%),
+      radial-gradient(900px 460px at 95% 0%, rgba(124, 58, 237, 0.10), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    backdrop-filter: blur(10px);
+  }
+  .logo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #0ea5e9, #7c3aed);
+    color: #fff;
+    font-weight: 800;
+    letter-spacing: 1px;
+  }
+  .topbar h1 { margin: 0; font-size: 15px; letter-spacing: 0.3px; }
+  .topbar p { margin: 0; font-size: 11px; color: var(--muted); }
+  .topbar .spacer { flex: 1; }
+  .topbar .action {
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .topbar .action:hover { border-color: var(--accent); text-decoration: none; }
+  main {
+    width: min(980px, calc(100% - 40px));
+    margin: 0 auto;
+    padding: 34px 0 64px;
+  }
+  .intro { margin-bottom: 26px; }
+  .intro h2 { margin: 0 0 8px; font-size: 24px; letter-spacing: -0.01em; }
+  .intro p { margin: 0; max-width: 720px; color: var(--muted); }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .stat {
+    padding: 5px 11px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+  .stat b { color: var(--text); }
+  .timeline { position: relative; padding-left: 26px; }
+  .timeline::before {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: 8px;
+    bottom: 8px;
+    width: 1px;
+    background: linear-gradient(var(--accent), var(--line) 18%, var(--line) 82%, transparent);
+  }
+  .release { position: relative; margin-bottom: 22px; }
+  .release::before {
+    content: "";
+    position: absolute;
+    left: -24px;
+    top: 20px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--panel);
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .release:first-child::before { background: var(--accent); }
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: linear-gradient(180deg, var(--panel), var(--panel-2));
+    padding: 16px 18px 14px;
+  }
+  .card:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+  .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+  .meta time { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  .meta .ver {
+    padding: 1px 7px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .card h3 { margin: 2px 0 6px; font-size: 16px; letter-spacing: 0.1px; }
+  .lead { margin: 0 0 10px; color: var(--muted); }
+  .card ul { margin: 0; padding: 0; list-style: none; }
+  .card li { padding: 4px 0 4px 0; border-top: 1px dashed var(--line); }
+  .card li:first-child { border-top: 0; }
+  .tag {
+    display: inline-block;
+    min-width: 36px;
+    margin-right: 8px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    text-align: center;
+    vertical-align: 1px;
+  }
+  .tag.new { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+  .tag.fix { color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, transparent); }
+  .tag.doc { color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); }
+  .tag.test { color: var(--violet); background: color-mix(in srgb, var(--violet) 12%, transparent); }
+  .tag.chg { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  footer {
+    width: min(980px, calc(100% - 40px));
+    margin: 0 auto;
+    padding: 18px 0 40px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+  footer code {
+    font-family: var(--mono);
+    color: var(--text);
+  }
+  @media (max-width: 640px) {
+    .topbar { padding: 10px 12px; }
+    .topbar p { display: none; }
+    main { width: calc(100% - 24px); padding-top: 24px; }
+    footer { width: calc(100% - 24px); }
+    .timeline { padding-left: 18px; }
+    .timeline::before { left: 5px; }
+    .release::before { left: -17px; top: 18px; width: 8px; height: 8px; }
+    .card { padding: 14px; }
+    .intro h2 { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="logo">PT</span>
+  <div>
+    <h1>更新日志</h1>
+    <p>PCIe Trace 功能变更与发布记录</p>
+  </div>
+  <span class="spacer"></span>
+  <a class="action" href="index.html">返回模拟器</a>
+  <button class="action" id="themeBtn" type="button">浅色</button>
+</header>
+
+<main>
+  <section class="intro">
+    <h2>每次更新，记下可验证的变化</h2>
+    <p>按发布时间倒序排列。条目来自实际提交与回归结果，只列对使用者可见的功能、行为修正与验证结论。</p>
+    <div class="stats">
+      <span class="stat"><b>15</b> 个典型模型</span>
+      <span class="stat"><b>13</b> 个协议场景</span>
+      <span class="stat"><b>134</b> 项模型回归</span>
+      <span class="stat"><b>3</b> 浏览器冒烟</span>
+    </div>
+  </section>
+
+  <div class="timeline">
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-12-09">2026-12-09</time><span class="ver">当前</span></div>
+        <h3>CXS over CXL 芯片间互连模型</h3>
+        <p class="lead">在「事务与排序」分组增加双 SoC 一致性互连模型，讲清 CHI、CXS 与 CXL 三层如何衔接。</p>
+        <ul>
+          <li><span class="tag new">新增</span>双 SoC 参考架构：RN-F、CMN、HN-F / SN-F、CXS、CXL 控制器与本地 DDR。</li>
+          <li><span class="tag new">新增</span>CHI REQ / SNP / RSP / DAT 到 CXS 流与 CXL.cache / CXL.mem 的映射表。</li>
+          <li><span class="tag new">新增</span>远程读六步顺序动画，以及 L0 → CXL.io → CXL 使能 → CXS 信用 → RUN 状态机。</li>
+          <li><span class="tag new">新增</span>DCOH、Snoop Filter、HDM Decoder 与 T_total / 有效带宽公式。</li>
+          <li><span class="tag test">验证</span>典型模型增至 15 个；134 项回归通过，390px 无横向溢出。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-11-23">2026-11-23</time></div>
+        <h3>MCTP 管理组件传输模型</h3>
+        <p class="lead">补上 BMC 管理面的传输层：MCTP 如何在 PCIe VDM 与 SMBus 上封装、发现与枚举。</p>
+        <ul>
+          <li><span class="tag new">新增</span>BMC Bus Owner / Host Proxy / 端点 / 双介质参考架构，MCTP Stack 分支连接双 RC。</li>
+          <li><span class="tag new">新增</span>VDM Header、MCTP Header、Pad、Trailer 字段表与 16 B + 5 B 开销估算。</li>
+          <li><span class="tag new">新增</span>DSP0238 Figure 1（NFM）/ Figure 2（FM 单段）/ Figure 3（FM 跨段 + IDE）布局弹窗。</li>
+          <li><span class="tag new">新增</span>Discovery Notify、Prepare / Endpoint Discovery、Set Endpoint ID 的完整与 partial 枚举。</li>
+          <li><span class="tag fix">修复</span>MCTP Stack 与两个 Root Complex 之间的断联，改为垂直主干加分叉箭头。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-11-20">2026-11-20</time></div>
+        <h3>安全与可信：DOE / IDE / TDISP</h3>
+        <p class="lead">新增「安全与可信」分组，覆盖配置空间数据对象、链路加密与 TEE 设备接口。</p>
+        <ul>
+          <li><span class="tag new">新增</span>DOE：邮箱寄存器、数据对象格式、Go / Busy / Ready / Error 与 1 s 时限。</li>
+          <li><span class="tag new">新增</span>IDE：NFM 前缀逐位布局、IDE CAP（0030h）、IDE_KM 数据对象与 K0 / K1 热切换。</li>
+          <li><span class="tag new">新增</span>TDISP：Figure 11-2 架构、四状态机、TDISP_CAPABILITIES、TDI 报告与 T 位规则。</li>
+          <li><span class="tag doc">文档</span>README 模型表与建模边界同步，明确三个模型只做协议级讲解。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-11-19">2026-11-19</time></div>
+        <h3>性能实验室：拓扑与延迟拆解</h3>
+        <p class="lead">把系统性能页从「一张拓扑图」补成可解释瓶颈的分析面板。</p>
+        <ul>
+          <li><span class="tag new">新增</span>RP、EP、交换端口分别展示 RX / TX 双路，移除重复方向标注。</li>
+          <li><span class="tag new">新增</span>端到端延迟逐跳拆解：等待、L0、串行化、读写切换，点击色块高亮节点。</li>
+          <li><span class="tag chg">调整</span>播放样本控件移至事件记录之前，390px 宽度无横向溢出。</li>
+          <li><span class="tag new">新增</span>Archify 拓扑总览与「先看性能解读」入口。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-11-18">2026-11-18</time><span class="ver">v0.3.0</span></div>
+        <h3>M4 发布验收</h3>
+        <p class="lead">建立发布闸门：静态自检、三浏览器冒烟与可核验的产物身份。</p>
+        <ul>
+          <li><span class="tag new">新增</span>站点自检：引用存在性、模块图完整性、绝对路径与 .nojekyll。</li>
+          <li><span class="tag new">新增</span>Chromium / Firefox / WebKit 三套浏览器冒烟，覆盖 13 场景、配置收敛、导引、筛选与 URL 恢复。</li>
+          <li><span class="tag new">新增</span>version.json 记录版本、提交、运行号与构建时间。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-11-18">2026-11-18</time></div>
+        <h3>M3 教学流程与导出</h3>
+        <p class="lead">让模拟器可以被讲解、被筛选、被保存。</p>
+        <ul>
+          <li><span class="tag new">新增</span>13 个场景的教学导引，按步骤定位关键事件。</li>
+          <li><span class="tag new">新增</span>事件筛选、事件 schema 与版本化 JSON 导出（BigInt 无损）。</li>
+          <li><span class="tag new">新增</span>URL 状态解析与回写，刷新后保留场景与配置。</li>
+          <li><span class="tag chg">调整</span>场景命名去掉 M1–M5 内部里程碑前缀。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-11-18">2026-11-18</time></div>
+        <h3>M2 行为校准</h3>
+        <p class="lead">把「看起来对」改成「按协议判定」。</p>
+        <ul>
+          <li><span class="tag fix">修复</span>VC0 Header / Data 信用原子准入：任一不足则不扣信用、不产生 TLP。</li>
+          <li><span class="tag new">新增</span>Requester + Tag 事务跟踪、Completion 分包累计、Tag 冲突与超时。</li>
+          <li><span class="tag fix">修复</span>BERT 判定改为统计置信上界；样本不足不再误判 PASS。</li>
+          <li><span class="tag fix">修复</span>MSI-X Pending 补发、AER Mask / Severity、DPC Posted 丢弃。</li>
+          <li><span class="tag test">验证</span>回归增至 108 项，浏览器冒烟 15/15。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-11-17">2026-11-17</time><span class="ver">v0.1</span></div>
+        <h3>M0–M1 初始版本</h3>
+        <p class="lead">从链路训练到 TLP 收发的最小可运行闭环。</p>
+        <ul>
+          <li><span class="tag new">新增</span>LTSSM 链路训练、电源管理、PHY 均衡、Flit 布局与事务场景。</li>
+          <li><span class="tag fix">修复</span>NFM 请求头 DWORD 顺序、CfgRd Length、BE 与 Completion Byte Count。</li>
+          <li><span class="tag new">新增</span>Type 0 配置空间、BAR 探测与 64 位地址无损表示。</li>
+          <li><span class="tag new">新增</span>典型模型弹窗与 GitHub Pages 在线演示。</li>
+        </ul>
+      </div>
+    </article>
+
+  </div>
+</main>
+
+<footer>
+  记录范围：<code>main</code> 分支已发布的功能与行为变更 · 最近更新 2026-12-09 · 在线演示
+  <a href="https://jimwang2050.github.io/pcie-sim/">jimwang2050.github.io/pcie-sim</a>
+</footer>
+
+<script>
+  const btn = document.getElementById('themeBtn');
+  const root = document.documentElement;
+  const sync = () => {
+    btn.textContent = root.dataset.theme === 'light' ? '深色' : '浅色';
+  };
+  sync();
+  btn.addEventListener('click', () => {
+    const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+    root.dataset.theme = next;
+    try { localStorage.setItem('pcie-sim-theme', next); } catch (e) { /* 忽略 */ }
+    sync();
+  });
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # PCIe 关键流程交互式模拟器（pcie-sim）
 
-**在线演示：<https://jimwang2050.github.io/pcie-sim/>**
+**在线演示：<https://jimwang2050.github.io/pcie-sim/>** · **功能变更记录：[更新日志](changelog.html)**
 
 纯前端、零依赖的 PCIe 教学模拟器：用离散事件模型把链路训练、电源管理、TLP/DLLP 收发、错误与 RAS、PHY 均衡等流程拆成可单步、可回退、可观察的时间线，并在浏览器里用 SVG 实时绘制。
 
@@ -89,7 +89,7 @@ node scripts/bench.mjs # 模型吞吐基线（不含渲染）
 - **中列**：分层时序（时序图 / 流程视图 + 层/方向/状态筛选）、事件详情
 - **右列**：配置空间、训练计数器 / Flit 统计、电源管理、中断 / 错误、ATS / PRI、事件日志（可导出 JSON）、说明
 
-「典型模型」弹窗按 **PHY 处理模型 / 链路模式 / 事务与排序 / 电源与系统 / 可靠性与可维护性 / 安全与可信** 六组，共 14 个模型（EQ、CDR、REF CLK/PLL、眼图与链路预算、BERT、Gen 对照、Flit 对照、Ordering、PM、RAS、DOE、IDE、TDISP、MCTP），详见下文「典型模型」。
+「典型模型」弹窗按 **PHY 处理模型 / 链路模式 / 事务与排序 / 电源与系统 / 可靠性与可维护性 / 安全与可信** 六组，共 15 个模型（EQ、CDR、REF CLK/PLL、眼图与链路预算、BERT、Gen 对照、Flit 对照、Ordering、CXS over CXL、PM、RAS、DOE、IDE、TDISP、MCTP），详见下文「典型模型」。
 
 ### 场景
 
@@ -122,6 +122,7 @@ node scripts/bench.mjs # 模型吞吐基线（不含渲染）
 | Gen1–6 差异对照 | 2.5–64 GT/s、8b/10b / 128b/130b / PAM4 + Flit、FEC 与均衡要求 | 表格对照各代速率、编码、调制与关键机制 |
 | Flit / Non-Flit | 256B Flit 打包、FEC + CRC、Flit 级重传 vs DLLP Ack/Nak 的差异 | 并排对照两种模式的字段与重传粒度 |
 | 排序规则（Ordering） | PCIe 6.0 Table 2-42 四类事务的超越矩阵（默认 a / 例外 b）、RO / IDO、同 TxID Completion、死锁避免；Table J-1 九条规则及其系统需求 | 矩阵按行 / 列着色；「生产-消费者」24 秒慢放演示：RC（CPU / RAM dest / RP）↔ EP（EP / Status / Manager / RAM source），P_D 可多块在途，2 次 NP_S 轮询，CPL#1（flag=0）夹在 P_D1 / P_D2 之间且不超越 P_D，最后一次 CPL#2 返回 flag=1 |
+| CXS over CXL 芯片间互连 | AMBA CXS + CXL 3.2：带信用、非阻塞、多协议流的 CXS 在 CMN 网格与 CXL 控制器之间搬运 CXL 包；两个 SoC 的 RN-F / HN-F / SN-F / DDR 与 CXL.cache / mem / io 分层；CHI REQ / SNP / RSP / DAT 到 CXL 的映射；CXL.io 枚举 → cache / mem 使能 → CXS 信用 → RUN 状态机；DCOH、Snoop Filter、HDM Decoder；T_total 与有效带宽公式 | 双 SoC 参考架构，标出 CXL.cache / mem 数据面与 CXL.io 配置面；点 CXS、CXL 控制器、HN-F、SN-F 查看职责；远程读六步顺序动画；启动状态图与 Recovery 回退 |
 | PM 电源管理 | 三层语义：D（软件写 PMCSR，可见）、L（D + ASPM 推导，通常不可见）、P（PIPE PowerDown 编码）；Table 5-1 的 L 状态 × 平台资源（主电源 / REF CLK / Vaux / 唤醒方式 / 退出延迟）；L0 / L0s / L0p / L1.0–1.2 / L2 / L3 定义与唤醒路径（FTS、CLKREQ#、Beacon、WAKE#） | 按当前场景高亮链路状态；表头与首列固定、长定义自动换行；机制浮窗给出 EP / D / L / 映射的逐项定义 |
 | RAS 可靠性 | 检测（PHY / DL / TL / 链路状态）→ 分级（AER Severity / Mask 的 MUX）→ 上报（ERR_* Message → RC 转主机中断）→ 隔离（DPC / Egress Control 门控）→ 恢复（FLR / Hot Reset / 换卡）；AER / DPC / EDR / FLR / 热插拔的分工与可用性公式 | 硬件示意图区分设备内外，虚线表示软件 / ISR 路径；点分级、隔离、外部处理查看判定依据 |
 | DOE 数据对象交换 | PCIe 6.30：配置空间邮箱（+00h–+14h）、数据对象头部与长度、Discovery / CMA-SPDM / Secured SPDM / IDE_KM 类型；Go / Busy / Ready / Error 与 1 s 时限、Abort、FLR、不能做 P2P | 写邮箱 → Go → 处理 → Ready → 读邮箱 → 回写确认的逐 DW 往返演示；点邮箱、实例、特性查看字段与约束 |
@@ -220,7 +221,7 @@ pcie-sim/
 npm test
 ```
 
-覆盖有序集编解码与传输时间、链路训练与变速、Gen6 Flit 布局 / 显式故障结果 / 重传示意、TLP 与配置空间 / BAR 枚举、VC0 信用原子准入与阻塞重发、Requester+Tag 事务匹配、内存读写、MSI / MSI-X（含 Pending 补发）、AER（Mask / Severity）、DPC + RP PIO（Posted 丢弃）、ATS + PRI、PM 状态机与 PMCSR、PHY 与均衡、Loopback / BERT 统计判定、单步回退、事件确定性，以及 PM / DOE / IDE / TDISP / MCTP 典型模型渲染片段的存在性断言。
+覆盖有序集编解码与传输时间、链路训练与变速、Gen6 Flit 布局 / 显式故障结果 / 重传示意、TLP 与配置空间 / BAR 枚举、VC0 信用原子准入与阻塞重发、Requester+Tag 事务匹配、内存读写、MSI / MSI-X（含 Pending 补发）、AER（Mask / Severity）、DPC + RP PIO（Posted 丢弃）、ATS + PRI、PM 状态机与 PMCSR、PHY 与均衡、Loopback / BERT 统计判定、单步回退、事件确定性，以及 PM / DOE / IDE / TDISP / MCTP / CXS 典型模型渲染片段的存在性断言。
 
 另含 M3 回归：URL 状态解析与回写、13 场景导引完整性、事件筛选、版本化 JSON 导出（BigInt 无损）、事件 schema 字段。浏览器冒烟覆盖 13 场景 + 配置收敛 + 导引 + 事件筛选 + URL 恢复。
 

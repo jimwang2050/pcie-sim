@@ -2967,6 +2967,208 @@ export function mctpModel(ctx = {}) {
       设备侧的 MCTP 实现通常与 PCIe 功能、SMBus 从机以及管理固件一起设计，这部分属于实现细节，不在本模型展开。</p>`;
 }
 
+/* ---------- CXS over CXL：芯片间一致性互连 ---------- */
+
+const CXS_BG = [
+  ['CXS 定位', 'AMBA CXS：带信用、非阻塞的点对点流式接口，在片上互连与 PCIe / CXL 控制器之间搬运 CCIX / CXL 包'],
+  ['CXS 特点', '宽接口，可把多个包合并到一次传输；Issue B 支持多条协议流（multi-stream）'],
+  ['CXL 分层', 'CXL.io（PCIe 事务）+ CXL.cache（设备缓存主机内存）+ CXL.mem（访问对端内存）'],
+  ['芯片间', '两个 SoC 各带 CMN 一致性网格；一侧作 CXL Host，另一侧作 Type 2 设备 / 对等 SoC'],
+  ['一致性', 'HN-F 是 Home Node，持有 Snoop Filter；CXL.cache 由 DCOH 代理设备侧一致性'],
+  ['CXL 3.x', '支持 Fabric / PBR 交换与多级拓扑；直连芯片间链路不需要交换机'],
+];
+
+const CXS_MAP = [
+  ['REQ', 'CXS Request 流', 'CXL.cache Req / CXL.mem MemReq', '读、写、MakeUnique 等请求'],
+  ['SNP', 'CXS Snoop 流', 'CXL.cache Snp*', 'Home Node 向设备侧发起 snoop'],
+  ['RSP', 'CXS Response 流', 'CXL.cache Rsp / CXL.mem Cpl', '完成、转发、重试等响应'],
+  ['DAT', 'CXS Data 流', 'CXL.cache Data / CXL.mem Data', '数据与字节使能'],
+  ['CXL.io', '独立 PCIe 事务', '配置、枚举、DVSEC', '由控制器处理，不参与 CHI 一致性'],
+];
+
+const CXS_STATES = [
+  ['L0 / PCIe', '链路训练完成，CXL.io 可访问', 'LTSSM 失败 → 重新训练'],
+  ['CXL.io 枚举', '读 DVSEC 与 CXL Link Capabilities，分配 BAR', '枚举失败 → 仅 PCIe 功能'],
+  ['CXL 使能', '写 CXL Link Control，启用 cache / mem，协商 Flit 模式', '任一侧不支持 → 退回 PCIe'],
+  ['CXS 信用', '初始化 CXS credits、协议流与最大包长', '信用不足 → 停流等待'],
+  ['RUN', 'CHI 事务经 CXS ↔ CXL.cache / mem 传输', '协议错误 → Recovery'],
+];
+
+const CXS_CAPS = [
+  ['CXL Link Capabilities', 'Cache / Mem / 68 B Flit / PBR / Multi-Header 支持'],
+  ['CXL Link Control', 'Cache Enable、Mem Enable、Flit 模式选择'],
+  ['CXS 配置', '流数、最大包长、信用、协议 ID（CCIX / CXL）'],
+  ['HDM Decoder', '把对端内存映射进本地地址空间，支持 interleave'],
+  ['DCOH / Snoop Filter', '设备侧一致性代理与目录；决定 snoop 命中路径'],
+];
+
+function cxsBox(x, y, w, h, title, sub, color, key) {
+  return `<g class="arch-link" data-arch="${key}" role="button" tabindex="0" aria-label="${title}">
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="7" fill="#0c1729" stroke="${color}"/>
+    <text class="blk-title" x="${x + w / 2}" y="${y + Math.round(h * 0.4)}" text-anchor="middle">${title}</text>
+    <text class="blk-expr" x="${x + w / 2}" y="${y + Math.round(h * 0.64)}" text-anchor="middle" style="fill:${color}">${sub}</text>
+  </g>`;
+}
+
+function cxsArch() {
+  return `<svg class="model-svg" viewBox="0 0 720 430" xmlns="http://www.w3.org/2000/svg">
+    <rect x="8" y="30" width="292" height="320" rx="14" fill="rgba(56,189,248,0.05)" stroke="#2b4162" stroke-dasharray="7 5"/>
+    <text class="arch-note" x="18" y="46">SoC A · CXL Host</text>
+    <rect x="420" y="30" width="292" height="320" rx="14" fill="rgba(167,139,250,0.05)" stroke="#2b4162" stroke-dasharray="7 5"/>
+    <text class="arch-note" x="430" y="46">SoC B · CXL Type 2 / 对等 SoC</text>
+
+    ${cxsBox(20, 58, 120, 42, 'CPU / RN-F', 'CHI 请求节点', '#38bdf8', 'cxs-rnf')}
+    ${cxsBox(20, 114, 120, 42, 'CMN Mesh', 'CHI 一致性网格', '#38bdf8', 'cxs-mesh')}
+    ${cxsBox(20, 170, 58, 42, 'HN-F', 'Home Node', '#34d399', 'cxs-hnf')}
+    ${cxsBox(84, 170, 58, 42, 'SN-F', '内存节点', '#34d399', 'cxs-snf')}
+    ${cxsBox(20, 232, 110, 44, 'CXS', '信用 / 多流', '#fbbf24', 'cxs-cxs')}
+    ${cxsBox(142, 232, 146, 44, 'CXL Controller', 'cache / mem / io', '#a78bfa', 'cxs-ctrl')}
+    ${cxsBox(20, 292, 100, 36, 'DDR', '本地内存', '#94a3b8', 'cxs-ddr')}
+
+    ${cxsBox(578, 58, 120, 42, 'CPU / RN-F', 'CHI 请求节点', '#a78bfa', 'cxs-rnf')}
+    ${cxsBox(578, 114, 120, 42, 'CMN Mesh', 'CHI 一致性网格', '#a78bfa', 'cxs-mesh')}
+    ${cxsBox(578, 170, 58, 42, 'HN-F', 'Home Node', '#34d399', 'cxs-hnf')}
+    ${cxsBox(642, 170, 58, 42, 'SN-F', '内存节点', '#34d399', 'cxs-snf')}
+    ${cxsBox(432, 232, 146, 44, 'CXL Controller', 'cache / mem / io', '#a78bfa', 'cxs-ctrl')}
+    ${cxsBox(588, 232, 110, 44, 'CXS', '信用 / 多流', '#fbbf24', 'cxs-cxs')}
+    ${cxsBox(600, 292, 100, 36, 'DDR', '本地内存', '#94a3b8', 'cxs-ddr')}
+
+    <line x1="80" y1="100" x2="80" y2="110" stroke="#38bdf8" stroke-width="1.2"/>
+    <line x1="80" y1="156" x2="80" y2="166" stroke="#38bdf8" stroke-width="1.2"/>
+    <line x1="54" y1="212" x2="54" y2="228" stroke="#34d399" stroke-width="1.2"/>
+    <line x1="102" y1="212" x2="102" y2="228" stroke="#34d399" stroke-width="1.2"/>
+    <line x1="130" y1="254" x2="138" y2="254" stroke="#fbbf24" stroke-width="1.3"/>
+    <line x1="288" y1="254" x2="428" y2="254" stroke="#22d3ee" stroke-width="1.4"/>
+    <polygon points="292,254 300,250 300,258" fill="#22d3ee"/>
+    <polygon points="424,254 416,250 416,258" fill="#22d3ee"/>
+    <line x1="432" y1="254" x2="584" y2="254" stroke="#fbbf24" stroke-width="1.3"/>
+    <line x1="640" y1="100" x2="640" y2="110" stroke="#a78bfa" stroke-width="1.2"/>
+    <line x1="640" y1="156" x2="640" y2="166" stroke="#a78bfa" stroke-width="1.2"/>
+    <line x1="614" y1="212" x2="614" y2="228" stroke="#34d399" stroke-width="1.2"/>
+    <line x1="662" y1="212" x2="662" y2="228" stroke="#34d399" stroke-width="1.2"/>
+
+    <text class="arch-label" x="358" y="246" text-anchor="middle" style="fill:#22d3ee">CXL.cache / mem</text>
+    <text class="arch-label" x="358" y="268" text-anchor="middle" style="fill:#94a3b8">CXL.io（枚举 / 配置）</text>
+    <line x1="288" y1="274" x2="428" y2="274" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <polygon points="292,274 300,270 300,278" fill="#94a3b8"/>
+    <polygon points="424,274 416,270 416,278" fill="#94a3b8"/>
+
+    <text class="arch-note" x="10" y="372">CHI 请求在 SoC 内由 HN-F 统一排序；CXS 只负责把 CXL 包可靠地送进控制器，不改变 CHI 的一致性语义。</text>
+    <text class="arch-note" x="10" y="390">CXL.io 只用于枚举与配置；数据面走 CXL.cache（设备缓存主机内存）与 CXL.mem（访问对端内存）。</text>
+    <text class="arch-note" x="10" y="408">直连拓扑不需要 CXL Switch；扩展到多主机 / 多设备时再引入 CXL 3.x Fabric 与 PBR 交换。</text>
+  </svg>`;
+}
+
+function cxsFlowSvg() {
+  const lanes = [90, 260, 460, 630];
+  const labels = ['SoC A · RN-F', 'SoC A · CXL', 'SoC B · CXL', 'SoC B · SN-F / DDR'];
+  const steps = [
+    [58, 0, 1, '#38bdf8', '① CHI REQ（ReadShared / ReadMem）'],
+    [92, 1, 2, '#22d3ee', '② CXL.mem MemRd（或 CXL.cache Req）'],
+    [126, 2, 3, '#34d399', '③ CXS REQ → SN-F'],
+    [160, 3, 2, '#34d399', '④ DAT（读数据）'],
+    [194, 2, 1, '#22d3ee', '⑤ CXL Completion Data'],
+    [228, 1, 0, '#38bdf8', '⑥ CHI DAT + RSP 返回 RN-F'],
+  ];
+  const mk = ([y, from, to, color, label], i) => {
+    const dir = to > from ? 1 : -1;
+    const x1 = lanes[from];
+    const x2 = lanes[to];
+    return `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${color}" stroke-width="1.3"/>
+      <polygon points="${x2},${y} ${x2 - 7 * dir},${y - 3.5} ${x2 - 7 * dir},${y + 3.5}" fill="${color}"/>
+      <text class="arch-label" x="${(x1 + x2) / 2}" y="${y - 7}" text-anchor="middle" style="fill:${color}">${label}</text>`;
+  };
+  return `<svg class="model-svg" viewBox="0 0 720 280" xmlns="http://www.w3.org/2000/svg">
+    ${lanes.map((x, i) => `<line x1="${x}" y1="34" x2="${x}" y2="248" stroke="#22314c" stroke-dasharray="4 4"/>
+      <rect x="${x - 52}" y="14" width="104" height="20" rx="6" fill="#0c1729" stroke="#2b4162"/>
+      <text class="blk-title" x="${x}" y="28" text-anchor="middle" style="font-size:8px">${labels[i]}</text>`).join('')}
+    ${steps.map(mk).join('')}
+    <text class="arch-note" x="10" y="270">CXL.cache 场景会额外出现 SNP（HN-F → 设备）与 RSP；数据仍走 DAT 通道。</text>
+  </svg>`;
+}
+
+function cxsStatesSvg() {
+  const boxes = [
+    ['L0 / PCIe', '#38bdf8'],
+    ['CXL.io 枚举', '#38bdf8'],
+    ['CXL 使能', '#a78bfa'],
+    ['CXS 信用', '#fbbf24'],
+    ['RUN', '#34d399'],
+  ];
+  const w = 118;
+  const gap = 18;
+  let x = 22;
+  const parts = boxes.map(([t, c], i) => {
+    let out = `<rect x="${x}" y="38" width="${w}" height="46" rx="8" fill="#0c1729" stroke="${c}"/>
+      <text class="blk-title" x="${x + w / 2}" y="65" text-anchor="middle" style="font-size:9px">${t}</text>`;
+    if (i < boxes.length - 1) {
+      out += `<line x1="${x + w}" y1="61" x2="${x + w + gap - 4}" y2="61" stroke="${c}" stroke-width="1.3"/>
+        <polygon points="${x + w + gap},61 ${x + w + gap - 8},57 ${x + w + gap - 8},65" fill="${c}"/>`;
+    }
+    x += w + gap;
+    return out;
+  }).join('');
+  return `<svg class="model-svg" viewBox="0 0 700 150" xmlns="http://www.w3.org/2000/svg">
+    ${parts}
+    <path d="M470,84 L470,112 L80,112 L80,90" fill="none" stroke="#f87171" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <polygon points="80,86 76,94 84,94" fill="#f87171"/>
+    <text class="arch-label" x="275" y="126" text-anchor="middle" style="fill:#f87171">协议错误 / 链路降级 → Recovery，重新枚举或退回 PCIe</text>
+    <text class="arch-note" x="10" y="26">CXL 链路启动顺序：PCIe LTSSM → CXL.io → cache/mem → CXS 信用 → 一致性运行</text>
+  </svg>`;
+}
+
+/** CXS over CXL 模型：芯片间一致性、协议映射与启动状态机。 */
+export function cxsModel(ctx = {}) {
+  const link = ctx.link || {};
+  const gen = link.gen ?? 5;
+  const width = link.width ?? 16;
+  return `<div class="model-head">
+      <span class="model-badge">CXS over CXL · 芯片间一致性</span>
+      Gen${gen} ×${width} · CHI → CXS → CXL.cache / mem · 点方块查看细节
+    </div>
+
+    ${sect('参考架构', '两个 SoC 各带 CMN 网格与 HN-F / SN-F；CXS 把 CHI 侧请求送进 CXL 控制器，经 CXL.cache / mem 跨芯片传输')}
+    ${cxsArch()}
+
+    ${sect('技术背景', 'CXS 是 AMBA 的流式接口，不定义一致性；一致性仍由 CHI 与 HN-F 决定')}
+    ${stateTable(['主题', '说明'], CXS_BG)}
+    <p class="hint">CXS 的职责是「把 CXL 包高效、可靠地搬进搬出控制器」：它提供信用流控、多协议流与宽接口包合并，
+      不理解 cache 行状态，也不产生 snoop。真正的一致性由 CMN 的 HN-F / Snoop Filter 与 CXL.cache 的 DCOH 共同完成。</p>
+
+    ${sect('协议映射', 'CHI 的 REQ / SNP / RSP / DAT 四类通道经 CXS 映射到 CXL.cache / CXL.mem')}
+    ${stateTable(['CHI 通道', 'CXS 流', 'CXL 子协议', '作用'], CXS_MAP)}
+
+    ${sect('一次远程读', 'RN-F 发起读，经 HN-F 与 CXS 进入 CXL.mem，对端 SN-F 访问 DDR 后原路返回')}
+    ${demo(cxsFlowSvg(), '跨芯片读的六步：CHI 请求 → CXL.mem 请求 → 对端 CXS → SN-F → 数据返回。CXL.cache 场景还会插入 SNP。', [
+    '<i class="sw blue"></i>① CHI REQ：RN-F 向 HN-F 发起 ReadShared / ReadMem。',
+    '<i class="sw amber"></i>② CXL 包：HN-F 生成 CXL.mem 请求，经 CXS 交给控制器。',
+    '<i class="sw green"></i>③–④ 对端：CXS 解包，SN-F 访问 DDR，DAT 原路返回。',
+    '⑤–⑥ 完成：CXL 完成包回到 HN-F，再以 CHI DAT + RSP 交付 RN-F。',
+  ])}
+    <p class="hint">远程缓存场景使用 CXL.cache：设备侧 RN-F 的请求由 DCOH 代理，HN-F 通过 SNP 通道 snoop 本地 cache；
+      命中时由 cache 直接提供数据，未命中才访问 DDR。写回与失效使用 MakeUnique / WriteBack。</p>
+
+    ${sect('启动状态机', 'PCIe 链路先起来，CXL.io 完成枚举，再启用 cache / mem，最后初始化 CXS 信用')}
+    ${cxsStatesSvg()}
+    ${stateTable(['状态', '动作', '失败处理'], CXS_STATES)}
+
+    ${sect('能力与配置', '枚举阶段读取 CXL DVSEC；CXS 侧配置流数与信用')}
+    ${stateTable(['能力 / 寄存器', '关键内容'], CXS_CAPS)}
+
+    ${sect('延迟与带宽', '芯片间一致性链路的延迟由 CHI、CXS、CXL 串行化与链路传输共同组成')}
+    ${formula([
+    'T_total = T_CHI + T_CXS + T_CXL_ser + T_link + T_CXL_deser + T_CXS + T_mem',
+    '有效带宽 = 原始带宽 × Flit 效率 ×（1 − 协议与信用开销）',
+    `当前链路 Gen${gen} ×${width}：Gen5 ×16 原始约 64 GB/s 单向；扣除 Flit / 协议开销后通常约 55–60 GB/s`,
+    'CXL.io 只在枚举 / 配置时使用；数据面走 cache / mem，不能把 CXL.io 带宽当数据带宽',
+  ], 'CXS 的宽接口与包合并能减少小包传输次数；但跨芯片一致性仍受 HN-F 排队、snoop 命中率与远端 DDR 延迟支配。')}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有实现 CXS、CXL.cache / mem 或 CMN 一致性协议，也不重放芯片间事务；模型只解释架构与流程。
+      CXS 是 AMBA 规范，CXL 侧参考 CXL 3.2 的 CXL.io / cache / mem 分层；具体 SoC 的 HN-F 数量、Snoop Filter 容量、
+      HDM Decoder 与 interleave 方式属于实现细节，不在本模型展开。</p>`;
+}
+
 /* ---------- 架构方块说明：点击方块弹出公式与物理含义 ---------- */
 
 const ARCH_INFO = {
@@ -4013,6 +4215,76 @@ const ARCH_INFO = {
       ],
       meaning: 'nonce 校验保证 LOCK 与 START 发生在同一个 SPDM 安全会话内，防止中间人拼接两次合法交互。',
       value: '仅 CONFIG_LOCKED 合法',
+    },
+  },
+  cxs: {
+    'cxs-rnf': {
+      title: 'CPU / RN-F',
+      kind: '硬件',
+      io: 'CHI 请求节点',
+      formula: [
+        '发起 ReadShared / ReadUnique / WriteBack',
+        '通过 CHI REQ 通道进入 CMN',
+        'CXL.cache 场景由 DCOH 代理设备侧一致性',
+      ],
+      meaning: 'RN-F 是完全一致的请求节点；它不知道请求会走本地 DDR 还是跨芯片 CXL，路由由 HN-F 决定。',
+      value: 'CHI RN-F',
+    },
+    'cxs-mesh': {
+      title: 'CMN Mesh',
+      kind: '硬件',
+      io: 'CHI 路由',
+      formula: ['在 RN-F / HN-F / SN-F 之间路由 CHI 消息', '挂接 CXS 与 CXL 控制器', '可选 SLC 作为系统级缓存'],
+      meaning: '一致性网格是 SoC 内的交换网络；CXS 只是它通往外部 CXL 控制器的一个出口。',
+      value: 'CHI 网格',
+    },
+    'cxs-hnf': {
+      title: 'HN-F · Home Node',
+      kind: '硬件',
+      io: '一致性排序点',
+      formula: ['持有 Snoop Filter / 目录', '决定本地命中、snoop 还是访问内存', '生成跨芯片 CXL.mem 请求'],
+      meaning: 'HN-F 是每个地址的一致性权威；跨芯片请求必须先到 HN-F，不能由 RN-F 直接发给对端。',
+      value: 'PoC / PoS',
+    },
+    'cxs-snf': {
+      title: 'SN-F · 内存节点',
+      kind: '硬件',
+      io: 'DDR 访问',
+      formula: ['接收 HN-F 的读写请求', '访问本地 DDR 并返回数据', '支持 interleave 与 QoS'],
+      meaning: 'SN-F 是本地内存的从节点；对端通过 CXL.mem 访问时，最终也落到 SN-F。',
+      value: '内存从节点',
+    },
+    'cxs-cxs': {
+      title: 'CXS · AMBA 流式接口',
+      kind: '协议',
+      io: 'CHI ↔ CXL 控制器',
+      formula: [
+        '带信用、非阻塞的点对点流式接口',
+        '宽接口，可合并多个包到一次传输',
+        'Issue B 支持多条协议流（multi-stream）',
+      ],
+      meaning: 'CXS 只负责可靠搬运 CXL 包与流控，不定义 cache 行状态；一致性语义仍由 CHI 与 HN-F 决定。',
+      value: '信用 / 多流',
+    },
+    'cxs-ctrl': {
+      title: 'CXL Controller',
+      kind: '硬件',
+      io: 'CXS ↔ PCIe PHY',
+      formula: [
+        'CXL.io：枚举、配置、DVSEC',
+        'CXL.cache：设备缓存主机内存，DCOH 代理',
+        'CXL.mem：HDM Decoder 映射对端内存',
+      ],
+      meaning: '控制器把 CXS 上的 CHI 侧请求翻译成 CXL 包；CXL.io 与数据面解耦，枚举完成后才启用 cache / mem。',
+      value: '三协议复用',
+    },
+    'cxs-ddr': {
+      title: '本地 DDR',
+      kind: '硬件',
+      io: '内存访问',
+      formula: ['经 SN-F 访问', '可被本地 HN-F 或对端 CXL.mem 访问', 'HDM Decoder 决定远端可见范围'],
+      meaning: '芯片间共享内存的最终落点；哪些地址暴露给对端由 HDM Decoder 与平台策略决定。',
+      value: '共享内存',
     },
   },
   mctp: {

@@ -34,7 +34,7 @@ import { eyeSvg, pam4UiSvg } from './ui/eye.js';
 import { GEN_RATE } from './core/packet.js';
 import {
   eqModel, cdrModel, pllModel, genModel, pmModel, rasModel, orderingModel,
-  doeModel, ideModel, tdispModel, mctpModel, archInfo,
+  doeModel, ideModel, tdispModel, mctpModel, cxsModel, archInfo,
   L_STATE_ROWS, D_DEF, P_DEF, PM_LAYERS,
 } from './ui/models.js';
 import { renderCfgLayout, renderCfgFieldDetail } from './ui/cfg_layout.js';
@@ -553,6 +553,9 @@ function modelHtml(kind) {
   if (kind === 'mctp') {
     return mctpModel({ link: sim.link.snapshot() });
   }
+  if (kind === 'cxs') {
+    return cxsModel({ link: sim.link.snapshot() });
+  }
   return eqModel(s, eqPhasePreview);
 }
 
@@ -770,6 +773,10 @@ function openTdispModel() {
 
 function openMctpModel() {
   openModel('mctp', '典型模型 · MCTP 管理组件传输');
+}
+
+function openCxsModel() {
+  openModel('cxs', '典型模型 · CXS over CXL 芯片间互连');
 }
 
 const SCENARIO_MECH = {
@@ -1695,6 +1702,7 @@ modelMenuList.addEventListener('click', (e) => {
     ide: openIdeModel,
     tdisp: openTdispModel,
     mctp: openMctpModel,
+    cxs: openCxsModel,
     eye: openEye,
     bert: openBert,
     compare: openCompare,

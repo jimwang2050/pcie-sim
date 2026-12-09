@@ -32,7 +32,7 @@ import { buildFlitGen6 } from '../js/scenarios/flit_gen6.js';
 import { buildEnumeration } from '../js/scenarios/enumeration.js';
 import { interpretEvent } from '../js/core/event_info.js';
 import { inspectorHtml } from '../js/ui/panels.js';
-import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel } from '../js/ui/models.js';
+import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel } from '../js/ui/models.js';
 
 test('TS1 有序集编解码往返一致', () => {
   const pkt = buildOrderedSet('TS1', { gen: 3, width: 8, nFts: 12, laneNumbers: [0, 1, 2, 3, 4, 5, 6, 7] });
@@ -485,6 +485,19 @@ test('MCTP 典型模型：VDM 封包、发现与枚举', () => {
   assert.ok(archInfo('mctp', 'mctp-pkt-mctp', {}, null), 'MCTP 头浮窗缺失');
   const fm = mctpModel({ link: { gen: 6, width: 16, flitMode: true } });
   assert.ok(fm.includes('FM：OHC-A4 / OHC-C'), 'Flit 模式应使用 OHC 指示');
+});
+
+test('CXS over CXL 典型模型：芯片间一致性与启动状态机', () => {
+  const html = cxsModel({ link: { gen: 5, width: 16, flitMode: false } });
+  for (const text of ['CXS', 'CXL.cache', 'CXL.mem', 'CXL.io', 'CHI', 'HN-F', 'SN-F',
+    'DCOH', 'HDM Decoder', 'Snoop Filter', 'multi-stream', 'ReadShared',
+    'L0 / PCIe', 'CXS 信用', 'T_total', '55–60 GB/s']) {
+    assert.ok(html.includes(text), `CXS 模型缺少 ${text}`);
+  }
+  assert.ok(html.includes('data-arch="cxs-cxs"'), 'CXS 方块应可点击');
+  const cxs = archInfo('cxs', 'cxs-cxs', {}, null);
+  assert.ok(cxs && cxs.formula.some((f) => f.includes('信用')), 'CXS 浮窗缺少信用流控');
+  assert.ok(archInfo('cxs', 'cxs-ctrl', {}, null), 'CXL 控制器浮窗缺失');
 });
 
 test('LTSSM 状态说明覆盖 11 个顶层状态', () => {

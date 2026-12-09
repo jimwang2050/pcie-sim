@@ -89,7 +89,7 @@ node scripts/bench.mjs # 模型吞吐基线（不含渲染）
 - **中列**：分层时序（时序图 / 流程视图 + 层/方向/状态筛选）、事件详情
 - **右列**：配置空间、训练计数器 / Flit 统计、电源管理、中断 / 错误、ATS / PRI、事件日志（可导出 JSON）、说明
 
-「典型模型」弹窗按 **PHY 处理模型 / 链路模式 / 事务与排序 / 电源与系统 / 可靠性与可维护性 / 安全与可信** 六组，共 15 个模型（EQ、CDR、REF CLK/PLL、眼图与链路预算、BERT、Gen 对照、Flit 对照、Ordering、CXS over CXL、PM、RAS、DOE、IDE、TDISP、MCTP），详见下文「典型模型」。
+「典型模型」弹窗按 **PHY 处理模型 / 链路模式 / 事务与排序 / 电源与系统 / 可靠性与可维护性 / 安全与可信** 六组，共 17 个模型（EQ、CDR、REF CLK/PLL、REF RES、PHY 时钟架构、眼图与链路预算、BERT、Gen 对照、Flit 对照、Ordering、CXS over CXL、PM、RAS、DOE、IDE、TDISP、MCTP），详见下文「典型模型」。
 
 ### 场景
 
@@ -116,7 +116,9 @@ node scripts/bench.mjs # 模型吞吐基线（不含渲染）
 | --- | --- | --- |
 | EQ 均衡 | TX FFE（c₋₁/c₀/c₁）→ 信道 ISI → RX CTLE → DFE → 采样判决；每级传递函数与当前抽头、COM、眼开度 | 点架构图任一级查看公式与数值；P0–P10 预设扫描、pre/post cursor 调整阶段高亮 |
 | CDR 时钟恢复 | 相位检测 → 环路滤波 → VCO 的闭环；UNLOCKED / FREQ_LOCK / PHASE_LOCK / BIT_LOCK 四阶段的 ppm、相位误差与抖动惩罚 | 阶段框选对应环节，展示锁定过程与采样窗口 |
-| REF CLK / PLL | 平台参考时钟（RP / EP 共用、SSC）、CLKREQ# 门控与上拉电阻、PLL 倍频产生最终 REF CLK；链路空闲的来源 | 横向信号链，展示门控开启 / 关闭时 PLL 与 REF CLK 的状态 |
+| REF CLK / PLL | 100 MHz 差分参考时钟与 CC / IR / SRIS 架构；ref_alt0 / ref_pad / ref_alt1 输入选择、MPLL A/B、per-lane RPLL、direct / cascaded；x16 SerDes 内 4 个 x4 PMA macro 的 Reference Clock Repeater；板级 STAR on PCB / PKG / Die 与 Repeat Clock 分配 | ZDB 反馈与 4 macro 传递图；PHY 输入 MUX / MPLL 拓扑图；四种板级分配拓扑；方块可点击 |
+| REF RES 电阻校准 | x16 SerDes = 4 × x4 PMA macro：共享 1 只外部 100 Ω 参考电阻、逐 macro replica、coarse / fine 码；REFRES 偏置电流与 RCOMP 端接阻抗两种校准；SAR 逐次逼近、启动校准与空闲窗口重校准、码值分发与回读；1% 电阻、布局与误差预算 | 4 macro × 4 lane 架构图，展示共享 100 Ω → 控制器 → 码值总线；校准顺序与单 macro 校准链路两张图；点 Bandgap、R_EXT、控制器、macro、lane、replica 查看约束 |
+| PHY 时钟架构（CC / SRS / SNRS） | Common Clock 同源同 SSC；SRS（SRIS）两端独立源 + 独立 SSC；SNRS 独立源、无 SSC；CDR 跟踪、弹性缓冲、ppm 差与 SSC 匹配规则；PHY 输入选择、PLL 拓扑与训练前提；误配症状（失锁、重训、BER 升高） | 三面板对照图：源、RP / EP PHY、PCIe Link；表格给出源 / SSC / 频率相位 / 典型场景；规则与误配表 |
 | 眼图与链路预算 | NRZ / PAM4 眼图，叠加高斯白噪声（Box–Muller）与随机抖动模拟分析仪 persistence；Gen6 PAM4 三眼紧贴、电平轨线与轮廓 | 眼图随 Gen / 均衡 / 噪声参数变化重绘 |
 | BERT 误码测试 | PRBS7/9/11/15/23/31 图案、Internal / External 两套独立环回、误码注入；按 95% 单侧上界与代际目标（Gen6 FBER / Gen1–5 BER）判定 | 切换图案与环回方式，实时统计误码率与判定结果 |
 | Gen1–6 差异对照 | 2.5–64 GT/s、8b/10b / 128b/130b / PAM4 + Flit、FEC 与均衡要求 | 表格对照各代速率、编码、调制与关键机制 |

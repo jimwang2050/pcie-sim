@@ -211,9 +211,9 @@
     <h2>每次更新，记下可验证的变化</h2>
     <p>按发布时间倒序排列。条目来自实际提交与回归结果，只列对使用者可见的功能、行为修正与验证结论。</p>
     <div class="stats">
-      <span class="stat"><b>15</b> 个典型模型</span>
+      <span class="stat"><b>17</b> 个典型模型</span>
       <span class="stat"><b>13</b> 个协议场景</span>
-      <span class="stat"><b>134</b> 项模型回归</span>
+      <span class="stat"><b>137</b> 项模型回归</span>
       <span class="stat"><b>3</b> 浏览器冒烟</span>
     </div>
   </section>
@@ -222,7 +222,24 @@
 
     <article class="release">
       <div class="card">
-        <div class="meta"><time datetime="2026-12-09">2026-12-09</time><span class="ver">当前</span></div>
+        <div class="meta"><time datetime="2026-12-10">2026-12-10</time><span class="ver">当前</span></div>
+        <h3>PHY 参考时钟与时钟架构</h3>
+        <p class="lead">补全 REF CLK / PLL，并把参考电阻与 CC / SRS / SNRS 时钟架构分别拆成独立模型。</p>
+        <ul>
+          <li><span class="tag new">新增</span>CC / IR / SRIS 三种参考时钟架构对照，标明 SSC 与接收端跟踪差异。</li>
+          <li><span class="tag new">新增</span>Reference Clock Repeater：x16 SerDes 内 4 个 x4 PMA macro 的 1 → 4 时钟传递、ZDB 反馈、macro 间 skew、附加抖动预算。</li>
+          <li><span class="tag new">新增</span>REF CLK 补全：ref_alt0 / ref_pad / ref_alt1 输入选择、MPLL A/B、per-lane RPLL、direct / cascaded，以及 STAR on PCB / PKG / Die 与 Repeat Clock 四种分配拓扑。</li>
+          <li><span class="tag new">新增</span>REF RES 独立模型：以 x16 SerDes = 4 × x4 PMA macro 为例，共享 1 只外部 100 Ω 参考电阻，逐 macro replica，coarse / fine 码分发。</li>
+          <li><span class="tag new">新增</span>PHY 时钟架构模型：CC / SRS（SRIS）/ SNRS 的源、SSC、ppm、CDR 与弹性缓冲差异，含误配症状与训练前提。</li>
+          <li><span class="tag new">新增</span>校准实现：REFRES 偏置电流与 RCOMP 端接阻抗、SAR 逼近、启动校准与空闲窗口重校准、1% 电阻与布局约束。</li>
+          <li><span class="tag test">验证</span>典型模型增至 17 个；回归增至 137 项；390px 无横向溢出。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-12-09">2026-12-09</time></div>
         <h3>CXS over CXL 芯片间互连模型</h3>
         <p class="lead">在「事务与排序」分组增加双 SoC 一致性互连模型，讲清 CHI、CXS 与 CXL 三层如何衔接。</p>
         <ul>
@@ -338,7 +355,7 @@
 </main>
 
 <footer>
-  记录范围：<code>main</code> 分支已发布的功能与行为变更 · 最近更新 2026-12-09 · 在线演示
+  记录范围：<code>main</code> 分支已发布的功能与行为变更 · 最近更新 2026-12-10 · 在线演示
   <a href="https://jimwang2050.github.io/pcie-sim/">jimwang2050.github.io/pcie-sim</a>
 </footer>
 

@@ -32,7 +32,7 @@ import { buildFlitGen6 } from '../js/scenarios/flit_gen6.js';
 import { buildEnumeration } from '../js/scenarios/enumeration.js';
 import { interpretEvent } from '../js/core/event_info.js';
 import { inspectorHtml } from '../js/ui/panels.js';
-import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel } from '../js/ui/models.js';
+import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel, pllModel, refResModel, phyClockModel } from '../js/ui/models.js';
 
 test('TS1 有序集编解码往返一致', () => {
   const pkt = buildOrderedSet('TS1', { gen: 3, width: 8, nFts: 12, laneNumbers: [0, 1, 2, 3, 4, 5, 6, 7] });
@@ -498,6 +498,51 @@ test('CXS over CXL 典型模型：芯片间一致性与启动状态机', () => {
   const cxs = archInfo('cxs', 'cxs-cxs', {}, null);
   assert.ok(cxs && cxs.formula.some((f) => f.includes('信用')), 'CXS 浮窗缺少信用流控');
   assert.ok(archInfo('cxs', 'cxs-ctrl', {}, null), 'CXL 控制器浮窗缺失');
+});
+
+test('REF CLK 典型模型：中继器与扇出', () => {
+  const s = {
+    gen: 5,
+    activeGen: 5,
+    rateGts: 32,
+    refClk: { freqMHz: 100, ppm: 0, ssc: true },
+    pll: { freqGHz: 16, jitterPs: 0.5, locked: true },
+    metrics: { uiPs: 31.25 },
+  };
+  const html = pllModel(s);
+  for (const text of ['Reference Clock Repeater', '零延迟', '扇出', 'SSC',
+    'Retimer', '附加抖动', 'skew', 'PMA Macro', 'macro 间',
+    'ref_alt0', 'STAR on PCB', 'STAR on Die', 'Repeat Clock', 'ref_repeat']) {
+    assert.ok(html.includes(text), `REF CLK 模型缺少 ${text}`);
+  }
+  assert.ok(html.includes('data-arch="ref-pd"'), 'ZDB 鉴相器应可点击');
+  const zdb = archInfo('pll', 'ref-pd', s, null);
+  assert.ok(zdb && zdb.formula.some((f) => f.includes('φ_e')), 'ZDB 浮窗缺少相位误差');
+  assert.ok(html.includes('REF RES 电阻校准'), 'REF CLK 模型应指向独立电阻模型');
+});
+
+test('REF RES 典型模型：x16 SerDes 与 4 × x4 PMA macro 校准', () => {
+  const html = refResModel({ link: { gen: 5 } });
+  for (const text of ['x16 SerDes', 'x4 PMA macro', 'R_EXT', 'Bandgap', 'Replica',
+    'SAR', 'coarse', 'fine', 'REFRES', 'RCOMP', '1%', '100 Ω', '逐 lane',
+    '共享 100 Ω', '1 只']) {
+    assert.ok(html.includes(text), `REF RES 模型缺少 ${text}`);
+  }
+  assert.ok(html.includes('data-arch="ref-pma0"'), 'PMA macro 应可点击');
+  assert.ok(html.includes('data-arch="ref-res"'), '参考电阻应可点击');
+  const res = archInfo('refres', 'ref-res', {}, null);
+  assert.ok(res && res.formula.some((f) => f.includes('1%')), '参考电阻浮窗缺少精度约束');
+  assert.ok(archInfo('refres', 'ref-cal', {}, null), '校准控制器浮窗缺失');
+  assert.ok(archInfo('refres', 'ref-replica', {}, null), 'Replica 浮窗缺失');
+});
+
+test('PHY 时钟架构典型模型：CC / SRS / SNRS', () => {
+  const html = phyClockModel({ link: { gen: 5 } });
+  for (const text of ['Common Clock', 'SRS', 'SRIS', 'SNRS', '独立 SSC',
+    'ppm', 'CDR', '弹性缓冲', 'ref_pad', 'LTSSM', '误配']) {
+    assert.ok(html.includes(text), `PHY 时钟模型缺少 ${text}`);
+  }
+  assert.ok(archInfo('pll', 'ref-repeat', {}, null), 'ref_repeat 浮窗缺失');
 });
 
 test('LTSSM 状态说明覆盖 11 个顶层状态', () => {

@@ -747,6 +747,251 @@ export function cdrModel(s, preview = null) {
 }
 
 /** REF CLK / PLL 时钟模型。 */
+const REFCLK_ARCH = [
+  ['Common Clock（CC）', 'RC 与 EP 共用同一个 100 MHz 源', 'SSC 同源直接传递', '服务器插槽、背板'],
+  ['Independent Refclk（IR）', '两端各用本地 100 MHz 源', '通常不展频；两端 ppm 独立', 'Riser、双端口设备'],
+  ['SRIS', '独立参考时钟 + 独立展频', '接收端 CDR 必须跟踪 ±ppm 与 30 kHz SSC', '线缆、存储、远端设备'],
+];
+
+const REPEATER_MECH = [
+  ['输入', 'PHY 的 100 MHz 差分 REFCLK（HCSL 电平）', '先到片内 repeater，再分给 4 个 macro'],
+  ['零延迟', 'PLL 反馈取自输出，使 4 路输出边沿对齐输入', '不是普通 buffer；环路内相位误差趋近 0'],
+  ['扇出', '1 → 4 份，分别送到 x4 PMA macro 0–3', '每份驱动 macro 本地 PLL / 时钟树'],
+  ['SSC', 'PLL 跟踪输入的 30 kHz 三角调制', '不能把 SSC 滤掉，否则 macro 内 CDR 失锁'],
+  ['抖动', 'repeater 附加 jitter 计入 REFCLK 总预算', 'J_total² = J_src² + J_rep² + J_spine²'],
+  ['macro skew', '4 个 macro 的到达时刻要匹配', 'skew 会直接变成 lane 间采样偏移'],
+  ['边界', '只复制时钟，不恢复数据', '不能替代 Retimer，也不参与 LTSSM'],
+  ['布局', '片内时钟 spine 等长、屏蔽、少分支', '与 R_EXT / 电源噪声隔离'],
+];
+
+const REF_MUX = [
+  ['ref_pad', '外部 PCB / 连接器进来的 100 MHz 差分', 'CC 与板级 STAR 分配的首选输入'],
+  ['ref_alt0 / ref_alt1', '片内其它 PHY 或时钟源送来的参考', '用于 STAR on Die 与 Repeat Clock'],
+  ['ref_repeat', '把选定的参考再驱动出去给下一级', '只能接下一级 alt0 或 alt1，二选一'],
+  ['refa / refb MUX', '为 MPLL A / B 选择参考源', '双 PLL 可独立选源与频点'],
+  ['MPLL A / B', '把 100 MHz 倍频到链路速率', 'direct 模式直接供 lane 使用'],
+  ['RPLL（per-lane）', '在 lane 内再倍频 / 调相', 'cascaded 模式使用'],
+  ['bypass', '旁路 RPLL，直接用 MPLL 输出', '抖动与功耗的取舍'],
+];
+
+const REF_DIST = [
+  ['STAR on PCB', '板上 OSC 星型连到各 PHY 的 ref_pad', '走线长、skew 大，成本低'],
+  ['STAR on PKG', 'OSC 经封装星型分配到各 PHY', '走线短、skew 较小'],
+  ['STAR on Die', 'OSC 进 die 后经 buffer 再分给各 PHY', '片内 skew 最小，需要额外 buffer'],
+  ['Repeat Clock', 'PHY0 收 ref_pad，再用 ref_repeat 送 PHY1 的 alt1', '菊花链逐级附加 jitter，只能接 alt0 / alt1 之一'],
+];
+
+/** PHY 参考时钟输入选择与 direct / cascaded PLL 拓扑（Figure 9-2 简化）。 */
+function phyRefMuxSvg() {
+  const box = (x, y, w, h, title, sub, color, key) => `<g class="arch-link"${key ? ` data-arch="${key}" role="button" tabindex="0"` : ''}>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="#0c1729" stroke="${color}"/>
+    <text class="blk-title" x="${x + w / 2}" y="${y + 18}" text-anchor="middle" style="font-size:8px">${title}</text>
+    ${sub ? `<text class="blk-expr" x="${x + w / 2}" y="${y + 31}" text-anchor="middle" style="fill:${color};font-size:7px">${sub}</text>` : ''}
+  </g>`;
+  return `<svg class="model-svg" viewBox="0 0 720 330" xmlns="http://www.w3.org/2000/svg">
+    <rect x="8" y="18" width="704" height="296" rx="12" fill="rgba(56,189,248,0.03)"
+      stroke="#2b4162" stroke-dasharray="6 4"/>
+    <text class="arch-label" x="18" y="34" style="fill:#7b93b1">PHY macro</text>
+
+    ${box(18, 56, 112, 32, 'ref_alt0', 'on-chip', '#38bdf8', 'ref-src')}
+    ${box(18, 104, 112, 32, 'ref_pad', 'external', '#38bdf8', 'ref-pad')}
+    ${box(18, 152, 112, 32, 'ref_alt1', 'on-chip', '#38bdf8', 'ref-alt1')}
+    <line x1="130" y1="72" x2="152" y2="72" stroke="#38bdf8" stroke-width="1.2"/>
+    <line x1="130" y1="120" x2="152" y2="120" stroke="#38bdf8" stroke-width="1.2"/>
+    <line x1="130" y1="168" x2="152" y2="168" stroke="#38bdf8" stroke-width="1.2"/>
+    <line x1="152" y1="72" x2="152" y2="230" stroke="#38bdf8" stroke-width="1.2"/>
+
+    ${box(164, 60, 76, 34, 'MUX A', 'refa_clk_sel', '#a78bfa', 'ref-mux')}
+    ${box(164, 206, 76, 34, 'MUX B', 'refb_clk_sel', '#a78bfa')}
+    <line x1="152" y1="77" x2="160" y2="77" stroke="#a78bfa" stroke-width="1.2"/>
+    <line x1="152" y1="223" x2="160" y2="223" stroke="#a78bfa" stroke-width="1.2"/>
+
+    ${box(264, 52, 104, 46, 'MPLL A', 'direct / cascaded', '#fbbf24', 'ref-mpll')}
+    ${box(264, 198, 104, 46, 'MPLL B', 'direct / cascaded', '#fbbf24')}
+    <line x1="240" y1="77" x2="260" y2="77" stroke="#a78bfa" stroke-width="1.2"/>
+    <line x1="240" y1="223" x2="260" y2="223" stroke="#a78bfa" stroke-width="1.2"/>
+
+    <rect x="392" y="44" width="286" height="212" rx="10" fill="rgba(52,211,153,0.04)"
+      stroke="#2b4162" stroke-dasharray="5 4"/>
+    <text class="arch-label" x="402" y="60" style="fill:#7b93b1">Per-lane module</text>
+
+    ${box(404, 86, 62, 38, '4:1 MUX', 'rpll_refsel', '#34d399', 'ref-lanemux')}
+    ${box(484, 86, 62, 38, 'RPLL', 'cascaded', '#34d399', 'ref-rpll')}
+    ${box(564, 86, 60, 38, 'Bypass', 'tx_rpll_bypass', '#34d399')}
+    <line x1="368" y1="75" x2="386" y2="75" stroke="#fbbf24" stroke-width="1.2"/>
+    <line x1="386" y1="75" x2="386" y2="105" stroke="#fbbf24" stroke-width="1.2"/>
+    <line x1="386" y1="105" x2="400" y2="105" stroke="#fbbf24" stroke-width="1.2"/>
+    <polygon points="404,105 396,101 396,109" fill="#fbbf24"/>
+    <line x1="368" y1="221" x2="386" y2="221" stroke="#fbbf24" stroke-width="1.2"/>
+    <line x1="386" y1="221" x2="386" y2="105" stroke="#fbbf24" stroke-width="1.2"/>
+    <line x1="466" y1="105" x2="480" y2="105" stroke="#34d399" stroke-width="1.2"/>
+    <line x1="546" y1="105" x2="560" y2="105" stroke="#34d399" stroke-width="1.2"/>
+    <line x1="624" y1="105" x2="670" y2="105" stroke="#34d399" stroke-width="1.2"/>
+    <polygon points="674,105 666,101 666,109" fill="#34d399"/>
+    <text class="arch-label" x="672" y="140" text-anchor="end" style="fill:#34d399">TX 高速时钟</text>
+
+    ${box(164, 254, 76, 32, 'Repeat MUX', 'ref_repeat_clk_sel', '#fbbf24', 'ref-repeat')}
+    <line x1="152" y1="168" x2="152" y2="270" stroke="#38bdf8" stroke-width="1.2"/>
+    <line x1="152" y1="270" x2="160" y2="270" stroke="#fbbf24" stroke-width="1.2"/>
+    <line x1="240" y1="270" x2="660" y2="270" stroke="#fbbf24" stroke-width="1.2"/>
+    <polygon points="664,270 656,266 656,274" fill="#fbbf24"/>
+    <text class="arch-label" x="470" y="288" text-anchor="middle" style="fill:#fbbf24">ref_repeat 到下一级 PHY（alt0 / alt1 二选一）</text>
+
+    <text class="arch-note" x="18" y="312">三个参考输入先经过 MUX 分给 MPLL A / B；lane 内再用 RPLL 或 bypass 生成 TX 高速时钟。</text>
+  </svg>`;
+}
+
+/** 板级参考时钟分配：STAR on PCB / PKG / Die 与 Repeat Clock（Figure 9-7 简化）。 */
+function refDistSvg() {
+  const panel = (x, y, title, mode) => {
+    const osc = mode === 'die'
+      ? `<rect x="${x + 10}" y="${y + 52}" width="58" height="28" rx="4" fill="#0c1729" stroke="#38bdf8"/>
+         <text class="blk-expr" x="${x + 39}" y="${y + 70}" text-anchor="middle" style="font-size:7px">OSC</text>
+         <rect x="${x + 78}" y="${y + 44}" width="36" height="44" rx="4" fill="#0c1729" stroke="#94a3b8"/>
+         <text class="blk-expr" x="${x + 96}" y="${y + 68}" text-anchor="middle" style="font-size:7px">BUF</text>`
+      : `<rect x="${x + 10}" y="${y + 52}" width="58" height="28" rx="4" fill="#0c1729" stroke="#38bdf8"/>
+         <text class="blk-expr" x="${x + 39}" y="${y + 70}" text-anchor="middle" style="font-size:7px">OSC</text>`;
+    const phy0y = y + 36;
+    const phy1y = mode === 'repeat' ? y + 100 : y + 88;
+    const phy = (px, py, label) => `<rect x="${px}" y="${py}" width="92" height="26" rx="4" fill="#0c1729" stroke="#34d399"/>
+      <text class="blk-expr" x="${px + 46}" y="${py + 17}" text-anchor="middle" style="font-size:7px">${label}</text>`;
+    return `<g>
+      <rect x="${x}" y="${y}" width="338" height="140" rx="8" fill="rgba(56,189,248,0.03)" stroke="#2b4162"/>
+      <text class="arch-label" x="${x + 12}" y="${y + 18}" style="fill:#7b93b1">${title}</text>
+      ${osc}
+      ${phy(x + 214, phy0y, 'PHY 0')}
+      ${phy(x + 214, phy1y, 'PHY 1')}
+      <line x1="${x + 68}" y1="${y + 66}" x2="${x + 150}" y2="${y + 66}" stroke="#38bdf8" stroke-width="1.1"/>
+      <line x1="${x + 150}" y1="${y + 66}" x2="${x + 150}" y2="${phy0y + 13}" stroke="#38bdf8" stroke-width="1.1"/>
+      <line x1="${x + 150}" y1="${phy0y + 13}" x2="${x + 210}" y2="${phy0y + 13}" stroke="#38bdf8" stroke-width="1.1"/>
+      ${mode === 'repeat'
+        ? `<line x1="${x + 306}" y1="${phy0y + 26}" x2="${x + 306}" y2="${phy1y - 4}" stroke="#fbbf24" stroke-width="1.2"/>
+           <polygon points="${x + 306},${phy1y} ${x + 302},${phy1y - 8} ${x + 310},${phy1y - 8}" fill="#fbbf24"/>
+           <text class="arch-label" x="${x + 298}" y="${y + 82}" text-anchor="end" style="fill:#fbbf24;font-size:7px">ref_repeat</text>`
+        : `<line x1="${x + 150}" y1="${y + 66}" x2="${x + 150}" y2="${phy1y + 13}" stroke="#38bdf8" stroke-width="1.1"/>
+           <line x1="${x + 150}" y1="${phy1y + 13}" x2="${x + 210}" y2="${phy1y + 13}" stroke="#38bdf8" stroke-width="1.1"/>`}
+    </g>`;
+  };
+  return `<svg class="model-svg" viewBox="0 0 720 330" xmlns="http://www.w3.org/2000/svg">
+    ${panel(12, 10, 'STAR on PCB', 'pcb')}
+    ${panel(370, 10, 'STAR on PKG', 'pkg')}
+    ${panel(12, 168, 'STAR on Die', 'die')}
+    ${panel(370, 168, 'Repeat Clock', 'repeat')}
+    <text class="arch-note" x="12" y="322">STAR 让各 PHY 拿到同源副本；Repeat 是菊花链，逐级附加 jitter，且下一级只能接 alt0 / alt1 之一。</text>
+  </svg>`;
+}
+
+const REFRES_BG = [
+  ['R_EXT 作用', '产生基准电流 / 阻抗，不直接参与数据路径；精度按比例传到驱动与端接'],
+  ['共享方式', '外部 100 Ω 参考电阻全 PHY 只放 1 只，4 个 x4 PMA macro 共用'],
+  ['x16 结构', '4 个 x4 PMA macro，每个 macro 含 4 条 TX + 4 条 RX lane'],
+  ['校准粒度', '每 macro 有本地 replica 与码值；coarse 在 macro 内共用，fine 可逐 lane'],
+  ['校准时机', '上电后、链路训练前；温度 / 电压漂移后在空闲窗口重校准'],
+  ['失效表现', '开路 / 短路让码值顶到边界 → 摆幅或端接错误 → 训练失败'],
+];
+
+const REFRES_METHODS = [
+  ['偏置电流校准（REFRES）', '共享 100 Ω → I_REF，调 TX 驱动电流 DAC', '摆幅精度', '1% 电阻 → 约 1% 电流误差'],
+  ['端接阻抗校准（RCOMP）', 'replica 端接与共享 100 Ω 比较，调电阻阵列', '回波 / 阻抗', '差分目标 100 Ω'],
+  ['逐 macro 校准', '每个 macro 独立 replica，抵消局部 PVT', 'macro 间差异', '共享同一只 100 Ω，独立码值'],
+  ['逐 lane 微调', 'per-lane offset / duty / 1-tap 微调', 'lane 间失配', '粗码共享，细码独立'],
+  ['背景校准', '空闲窗口周期重校准，或温度触发', 'PVT 漂移', 'L0 中冻结码值'],
+  ['数字接口', 'cal start / done / error、码值回读、override', '可测试性', '寄存器 / APB'],
+];
+
+const REFRES_SEQ = [
+  ['1. 上电', '等 bandgap 与共享 100 Ω 稳定，释放 REFRES', '所有 macro 保持 squelch'],
+  ['2. 基准', 'I_REF 分发到 4 个 macro 的 replica', '全 PHY 共用 1 只 100 Ω'],
+  ['3. TX 校准', '宏 n 的 4 条 lane 依次调驱动码', 'coarse 共用，fine 每 lane'],
+  ['4. RX 校准', '宏 n 调端接阵列到 100 Ω 差分', '以共享 100 Ω 为基准'],
+  ['5. 汇总', '码值写入 macro / lane 寄存器并回读', 'done / error 状态'],
+  ['6. 运行', '进入训练；空闲窗口重校准', 'L0 中冻结码值'],
+];
+
+const REFRES_RULES = [
+  ['REFRES ≠ REFCLK', 'REFRES 是校准引脚，REFCLK 是 100 MHz 时钟；两者不能混用'],
+  ['共享 100 Ω', '全 PHY 共用 1 只外部 100 Ω（1% 或更好）；不要每个 macro 各放一只'],
+  ['电阻精度', '误差是 4 个 macro 的共模项；直接按比例传到驱动电流 / 端接阻抗'],
+  ['布局', '靠近引脚、短线、少过孔；需要 Kelvin 采样时按 PHY 指南处理'],
+  ['校准范围', '码值有上下限；100 Ω 开路 / 短路会让码值顶到边界并报错'],
+  ['校准时机', '链路训练前完成；L0 中只在平台允许的空闲窗口重校准'],
+];
+
+/** Reference Clock Repeater：x16 SerDes 内 4 个 x4 PMA macro 的时钟传递。 */
+function refRepeaterSvg() {
+  const out = [72, 122, 172, 222];
+  const box = (x, y, w, h, title, sub, color, key) => `<g class="arch-link"${key ? ` data-arch="${key}" role="button" tabindex="0"` : ''}>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="#0c1729" stroke="${color}"/>
+    <text class="blk-title" x="${x + w / 2}" y="${y + 20}" text-anchor="middle">${title}</text>
+    <text class="blk-expr" x="${x + w / 2}" y="${y + 35}" text-anchor="middle" style="fill:${color}">${sub}</text>
+  </g>`;
+  return `<svg class="model-svg" viewBox="0 0 720 280" xmlns="http://www.w3.org/2000/svg">
+    <rect x="150" y="44" width="240" height="180" rx="12" fill="rgba(56,189,248,0.04)"
+      stroke="#2b4162" stroke-dasharray="6 4"/>
+    <text class="arch-label" x="162" y="60" style="fill:#7b93b1">片内零延迟缓冲（ZDB）</text>
+
+    ${box(12, 108, 116, 46, 'REFCLK 100 MHz', '差分 / HCSL', '#38bdf8', 'ref-src')}
+    <line x1="128" y1="131" x2="160" y2="131" stroke="#38bdf8" stroke-width="1.4"/>
+    <polygon points="164,131 156,127 156,135" fill="#38bdf8"/>
+
+    ${box(164, 84, 62, 40, 'PD', '鉴相', '#38bdf8', 'ref-pd')}
+    ${box(240, 84, 52, 40, 'LF', '滤波', '#38bdf8')}
+    ${box(306, 84, 62, 40, 'VCO', '100 MHz', '#38bdf8', 'ref-vco')}
+    <line x1="226" y1="104" x2="236" y2="104" stroke="#38bdf8" stroke-width="1.3"/>
+    <line x1="292" y1="104" x2="302" y2="104" stroke="#38bdf8" stroke-width="1.3"/>
+    <line x1="368" y1="104" x2="386" y2="104" stroke="#38bdf8" stroke-width="1.3"/>
+
+    <rect x="386" y="56" width="16" height="180" rx="4" fill="#0c1729" stroke="#fbbf24"/>
+    <text class="arch-label" x="394" y="48" text-anchor="middle" style="fill:#fbbf24">1 → 4</text>
+
+    <path d="M386,210 H195 V128" fill="none" stroke="#a78bfa" stroke-width="1.3" stroke-dasharray="5 4"/>
+    <polygon points="195,124 191,132 199,132" fill="#a78bfa"/>
+    <text class="arch-label" x="250" y="204" style="fill:#a78bfa">反馈：4 路输出对齐输入 → 零延迟</text>
+
+    ${out.map((y, i) => `<line x1="402" y1="${y}" x2="496" y2="${y}" stroke="#22d3ee" stroke-width="1.3"/>
+      <polygon points="500,${y} 492,${y - 3.5} 492,${y + 3.5}" fill="#22d3ee"/>
+      ${box(500, y - 20, 208, 40, `PMA Macro ${i} · x4`, '本地 PLL → 4 lane', '#22d3ee', i === 0 ? 'ref-fanout' : null)}`).join('')}
+
+    <text class="arch-note" x="10" y="248">x16 SerDes = 4 × x4 PMA macro；repeater 把同一 100 MHz 参考送到 4 个 macro 的本地 PLL。</text>
+    <text class="arch-note" x="10" y="266">SSC 必须被跟踪；附加 jitter 与 macro 间 skew 都计入 REFCLK 预算；它不是 Retimer。</text>
+  </svg>`;
+}
+
+/** 参考电阻与校准：R_EXT → 参考电流 → 码值 → 驱动 / 端接。 */
+function refCalibSvg() {
+  const box = (x, y, w, h, title, sub, color, key) => `<g class="arch-link"${key ? ` data-arch="${key}" role="button" tabindex="0"` : ''}>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="#0c1729" stroke="${color}"/>
+    <text class="blk-title" x="${x + w / 2}" y="${y + 20}" text-anchor="middle">${title}</text>
+    <text class="blk-expr" x="${x + w / 2}" y="${y + 36}" text-anchor="middle" style="fill:${color}">${sub}</text>
+  </g>`;
+  return `<svg class="model-svg" viewBox="0 0 720 240" xmlns="http://www.w3.org/2000/svg">
+    ${box(12, 74, 100, 50, 'Bandgap', 'V_REF', '#38bdf8')}
+    ${box(128, 74, 92, 50, 'R_EXT · 100 Ω', '1% · 共享', '#fbbf24', 'ref-res')}
+    ${box(248, 66, 94, 66, 'Current Mirror', 'I_REF → I_CAL', '#38bdf8')}
+    ${box(366, 66, 94, 66, 'Replica 阵列', '驱动 / 端接', '#34d399')}
+    ${box(484, 66, 96, 66, '比较器 + SAR', '逐次逼近', '#a78bfa', 'ref-cal')}
+    ${box(604, 66, 104, 66, '校准码', 'TX / RX', '#34d399', 'ref-apply')}
+
+    <line x1="112" y1="99" x2="124" y2="99" stroke="#38bdf8" stroke-width="1.3"/>
+    <polygon points="128,99 120,95 120,103" fill="#38bdf8"/>
+    <line x1="220" y1="99" x2="244" y2="99" stroke="#fbbf24" stroke-width="1.3"/>
+    <polygon points="248,99 240,95 240,103" fill="#fbbf24"/>
+    <line x1="342" y1="99" x2="362" y2="99" stroke="#38bdf8" stroke-width="1.3"/>
+    <polygon points="366,99 358,95 358,103" fill="#38bdf8"/>
+    <line x1="460" y1="99" x2="480" y2="99" stroke="#34d399" stroke-width="1.3"/>
+    <polygon points="484,99 476,95 476,103" fill="#34d399"/>
+    <line x1="580" y1="99" x2="600" y2="99" stroke="#a78bfa" stroke-width="1.3"/>
+    <polygon points="604,99 596,95 596,103" fill="#a78bfa"/>
+
+    <path d="M532,132 V164 H413 V136" fill="none" stroke="#a78bfa" stroke-width="1.3" stroke-dasharray="5 4"/>
+    <polygon points="413,132 409,140 417,140" fill="#a78bfa"/>
+    <text class="arch-label" x="440" y="180" text-anchor="middle" style="fill:#a78bfa">比较结果 → 调整码值，直到 replica 与参考一致</text>
+
+    <text class="arch-note" x="10" y="208">共享 100 Ω 的精度与布局直接决定驱动电流 / 端接阻抗误差；开路或短路会让校准码顶到边界。</text>
+    <text class="arch-note" x="10" y="226">校准在链路训练前完成；L0 数据流中重校准可能产生毛刺，应放在平台允许的空闲窗口。</text>
+  </svg>`;
+}
+
 export function pllModel(s) {
   const nVal = s.rateGts / (s.refClk.freqMHz / 1000);
   return `<div class="model-head">
@@ -789,8 +1034,307 @@ export function pllModel(s) {
     `当前 <b>jitter/UI=${((s.pll.jitterPs / s.metrics.uiPs) * 100).toFixed(2)}%</b>，PLL <b>${s.pll.locked ? '已锁定' : '未锁定'}</b>。`,
   ])}
 
+    ${sect('参考时钟架构', 'CC 共源、IR 独立源、SRIS 独立展频；接收端 CDR 的跟踪范围不同')}
+    ${stateTable(['架构', '时钟来源', 'SSC', '典型场景'], REFCLK_ARCH)}
+    <p class="hint">PCIe 6.2 把参考时钟参数集中在 §8.6 Refclk Specifications（部分版本编号为 §8.5）；中继器与参考电阻属于实现细节，
+      按 PHY / 板级设计指南展开，规范只约束最终到引脚的抖动、SSC 与电气参数。</p>
+
+    ${sect('Reference Clock Repeater（x16 / 4 × x4 macro）', 'x16 SerDes 内 4 个 x4 PMA macro 各需 100 MHz 参考；repeater 负责对齐、扇出与 SSC 跟踪')}
+    ${demo(refRepeaterSvg(), 'x16 = 4 × x4；repeater 在片内把 100 MHz 参考复制到 4 个 macro 的本地 PLL，反馈使 4 路输出对齐输入。', [
+    '<i class="sw blue"></i>输入：PHY 引脚来的 100 MHz 差分参考，先到片内鉴相器 PD。',
+    '<i class="sw amber"></i>输出：1 → 4 份，分别进入 macro 0–3 的本地 PLL / 时钟树。',
+    '<i class="sw green"></i>反馈：4 路输出边沿对齐输入，等效延迟接近零，而不是简单 buffer。',
+    'SSC 由 PLL 跟踪；附加 jitter 与 macro 间 skew 共同吃掉参考时钟预算。',
+  ])}
+    ${stateTable(['环节', '机制', '关键约束'], REPEATER_MECH)}
+    <p class="hint">中继器不是 Retimer：它不参与 LTSSM，也不恢复数据。它解决的是 x16 SerDes 内部 4 个 x4 macro 的
+      参考时钟传递与相位对齐，不是板级到 RP / EP 的时钟扇出；需要延长链路或纠正误码时应使用 Retimer。</p>
+
+    ${sect('PHY 参考时钟输入与 PLL 拓扑', 'ref_alt0 / ref_pad / ref_alt1 三选一；MPLL A/B + per-lane RPLL 支持 direct / cascaded')}
+    ${demo(phyRefMuxSvg(), 'ref_pad 与两个 on-chip 参考先进 MUX，再分给 MPLL A / B；lane 内用 RPLL 或 bypass 生成 TX 高速时钟，ref_repeat 可送下一级。', [
+    '<i class="sw blue"></i>三个参考输入：ref_pad 来自外部，alt0 / alt1 来自片内。',
+    '<i class="sw amber"></i>MPLL A / B：可各自选源，direct 模式直接供 lane。',
+    '<i class="sw green"></i>Per-lane：RPLL 再倍频 / 调相，或 bypass 直连 MPLL。',
+    'ref_repeat 只能接下一级的 alt0 或 alt1，不能同时接两个。',
+  ])}
+    ${stateTable(['信号 / 模块', '作用', '约束'], REF_MUX)}
+
+    ${sect('板级分配拓扑', 'STAR on PCB / PKG / Die 与 Repeat Clock；决定 skew、jitter 与布线成本')}
+    ${demo(refDistSvg(), '四种拓扑都用同一组 PHY 参考引脚：STAR 是并行副本，Repeat 是菊花链；后者逐级累积 jitter。', [
+    '<i class="sw blue"></i>STAR on PCB：OSC 在板上星型分配，成本低但走线长。',
+    '<i class="sw green"></i>STAR on PKG / Die：分配点更靠近 PHY，skew 更小。',
+    '<i class="sw amber"></i>Repeat Clock：PHY0 的 ref_repeat 送 PHY1，逐级附加 jitter。',
+    '未使用的 alt 输入必须接地；ref_repeat 只能接 alt0 / alt1 之一。',
+  ])}
+    ${stateTable(['拓扑', '做法', '取舍'], REF_DIST)}
+
+    <p class="hint">参考电阻（REFRES / RCOMP）与上电校准已拆分为独立模型「REF RES 电阻校准」，
+      其中以 x16 SerDes = 4 × x4 PMA macro 为例说明共享参考、逐 macro / 逐 lane 校准与码值分发。</p>
+
     <p class="hint">REF CLK 为 100 MHz 差分时钟，PLL 倍频到串行比特时钟；jitter 占 UI 比例越大，采样余量越小。
-      ±ppm 偏差与 SSC（0 ~ −5000 ppm 调制）由 CDR 跟踪，超出牵引范围会导致失锁。</p>`;
+      ±ppm 偏差与 SSC（0 ~ −5000 ppm 调制）由 CDR 跟踪，超出牵引范围会导致失锁。x16 内 4 个 macro 的时钟传递
+      优先检查 repeater 附加抖动、macro 间 skew 与片内时钟 spine 失配；上电异常则先检查参考电阻与校准码。</p>`;
+}
+
+/** x16 SerDes = 4 × x4 PMA macro：共享 R_EXT，逐 macro 校准。 */
+function refResArchSvg() {
+  const box = (x, y, w, h, title, sub, color, key) => `<g class="arch-link"${key ? ` data-arch="${key}" role="button" tabindex="0"` : ''}>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="#0c1729" stroke="${color}"/>
+    <text class="blk-title" x="${x + w / 2}" y="${y + 20}" text-anchor="middle">${title}</text>
+    <text class="blk-expr" x="${x + w / 2}" y="${y + 35}" text-anchor="middle" style="fill:${color}">${sub}</text>
+  </g>`;
+  const macros = [0, 1, 2, 3];
+  const mx = (i) => 14 + i * 170;
+  return `<svg class="model-svg" viewBox="0 0 720 440" xmlns="http://www.w3.org/2000/svg">
+    <text class="arch-note" x="10" y="18">x16 SerDes = 4 × x4 PMA macro；bandgap 与外部 100 Ω 参考电阻共享，4 个 macro 各自校准</text>
+
+    ${box(16, 30, 96, 46, 'Bandgap', 'V_BG', '#38bdf8', 'ref-bg')}
+    ${box(124, 30, 110, 46, 'R_EXT · 100 Ω', '1% · 全 PHY 共享', '#fbbf24', 'ref-res')}
+    ${box(246, 30, 200, 46, '校准控制器', 'SAR + FSM + 码值分发', '#a78bfa', 'ref-cal')}
+    ${box(458, 30, 150, 46, 'APB / 寄存器', 'start / done / error', '#94a3b8')}
+    <text class="arch-label" x="179" y="88" text-anchor="middle" style="fill:#fbbf24">1 只电阻 / 4 个 macro</text>
+
+    <line x1="112" y1="53" x2="120" y2="53" stroke="#38bdf8" stroke-width="1.3"/>
+    <polygon points="124,53 116,49 116,57" fill="#38bdf8"/>
+    <line x1="234" y1="53" x2="242" y2="53" stroke="#fbbf24" stroke-width="1.3"/>
+    <polygon points="246,53 238,49 238,57" fill="#fbbf24"/>
+    <line x1="446" y1="53" x2="454" y2="53" stroke="#a78bfa" stroke-width="1.3"/>
+    <polygon points="458,53 450,49 450,57" fill="#a78bfa"/>
+
+    <line x1="346" y1="76" x2="346" y2="112" stroke="#a78bfa" stroke-width="1.3"/>
+    <line x1="94" y1="112" x2="604" y2="112" stroke="#a78bfa" stroke-width="1.3"/>
+    <text class="arch-label" x="480" y="106" text-anchor="middle" style="fill:#a78bfa">共享 100 Ω 基准 + 码值总线</text>
+    ${macros.map((i) => `<line x1="${mx(i) + 80}" y1="112" x2="${mx(i) + 80}" y2="128"
+      stroke="#a78bfa" stroke-width="1.3"/>
+      <polygon points="${mx(i) + 80},132 ${mx(i) + 76},124 ${mx(i) + 84},124" fill="#a78bfa"/>`).join('')}
+
+    ${macros.map((i) => `<g class="arch-link" data-arch="ref-pma0" role="button" tabindex="0">
+      <rect x="${mx(i)}" y="132" width="160" height="252" rx="10" fill="rgba(56,189,248,0.04)"
+        stroke="#2b4162" stroke-dasharray="6 4"/>
+      <text class="blk-title" x="${mx(i) + 80}" y="150" text-anchor="middle" style="font-size:8px">PMA Macro ${i} · x4</text>
+      ${[0, 1, 2, 3].map((l) => `<g class="arch-link" data-arch="ref-lane" role="button" tabindex="0">
+        <rect x="${mx(i) + 10}" y="${162 + l * 34}" width="140" height="26" rx="4" fill="#0c1729" stroke="#38bdf8"/>
+        <text class="blk-expr" x="${mx(i) + 80}" y="${179 + l * 34}" text-anchor="middle">Lane ${l} · TX / RX</text>
+      </g>`).join('')}
+      ${box(mx(i) + 10, 304, 140, 40, 'Replica + 比较器', '本地码值 / 细调', '#34d399', 'ref-replica')}
+    </g>`).join('')}
+
+    <text class="arch-note" x="10" y="406">R_EXT 误差是 4 个 macro 的共模项；macro 之间与 lane 之间靠本地 replica、coarse / fine 码修正。</text>
+    <text class="arch-note" x="10" y="424">校准期间保持 squelch；码值稳定并回读校验后再进入链路训练。</text>
+  </svg>`;
+}
+
+/** 校准执行顺序：4 个 macro 依次（或并行）校准，再统一使能。 */
+function refCalFlowSvg() {
+  const boxes = [
+    ['上电 / Bandgap', '#38bdf8'],
+    ['Macro 0 校准', '#a78bfa'],
+    ['Macro 1 校准', '#a78bfa'],
+    ['Macro 2 校准', '#a78bfa'],
+    ['Macro 3 校准', '#a78bfa'],
+    ['写码 / 使能', '#34d399'],
+  ];
+  const w = 96;
+  const gap = 14;
+  let x = 22;
+  const parts = boxes.map(([t, c], i) => {
+    let out = `<rect x="${x}" y="48" width="${w}" height="46" rx="8" fill="#0c1729" stroke="${c}"/>
+      <text class="blk-title" x="${x + w / 2}" y="75" text-anchor="middle" style="font-size:8px">${t}</text>`;
+    if (i < boxes.length - 1) {
+      out += `<line x1="${x + w}" y1="71" x2="${x + w + gap - 4}" y2="71" stroke="${c}" stroke-width="1.3"/>
+        <polygon points="${x + w + gap},71 ${x + w + gap - 8},67 ${x + w + gap - 8},75" fill="${c}"/>`;
+    }
+    x += w + gap;
+    return out;
+  }).join('');
+  return `<svg class="model-svg" viewBox="0 0 700 180" xmlns="http://www.w3.org/2000/svg">
+    ${parts}
+    <path d="M646,96 V130 H70 V98" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <polygon points="70,94 66,102 74,102" fill="#fbbf24"/>
+    <text class="arch-label" x="350" y="146" text-anchor="middle" style="fill:#fbbf24">温度 / 电压漂移后在空闲窗口重校准（不是每条 TLP 都做）</text>
+    <text class="arch-note" x="10" y="28">4 个 macro 可顺序校准，也可各自由本地引擎并行；共享 R_EXT，但 replica 与码值独立。</text>
+    <text class="arch-note" x="10" y="170">每步完成后回读码值；error 置位时停止使能，避免用错误摆幅进入训练。</text>
+  </svg>`;
+}
+
+/** REF RES 电阻校准：x16 SerDes / 4 × x4 PMA macro。 */
+export function refResModel(ctx = {}) {
+  const link = ctx.link || {};
+  const gen = link.gen ?? 5;
+  return `<div class="model-head">
+      <span class="model-badge">PHY · REF RES / 电阻校准</span>
+      Gen${gen} · x16 SerDes = 4 × x4 PMA macro · 点方块查看实现
+    </div>
+
+    ${sect('参考架构', '一颗 PHY 共享 1 只外部 100 Ω 参考电阻；4 个 x4 PMA macro 各自校准，基准与码值通过总线分发')}
+    ${refResArchSvg()}
+
+    ${sect('为什么需要参考电阻', '带隙电压很准，但驱动电流与端接阻抗会随 PVT 漂移；需要外部精密电阻做绝对基准')}
+    ${stateTable(['主题', '说明'], REFRES_BG)}
+    <p class="hint">外部 100 Ω 参考电阻全 PHY 只放 1 只，由 4 个 x4 macro 共用；它不直接参与数据路径，
+      但设定的基准电流 / 阻抗会通过镜像与码值放大到每条 lane。因此这 1 只电阻的精度、布局与噪声会体现在
+      全部 16 条 lane 的最终摆幅、端接与回波损耗上；100 Ω 的误差是共模项，macro / lane 差异再由本地 replica 吸收。</p>
+
+    ${sect('校准实现方式', '偏置电流、端接阻抗、逐 macro、逐 lane、背景校准与数字接口')}
+    ${stateTable(['方式', '做什么', '目标', '备注'], REFRES_METHODS)}
+
+    ${sect('x16 / x4 PMA 例子', '4 个 macro × 4 条 lane = 16 条 lane；共享基准，分层校准')}
+    ${demo(refCalFlowSvg(), '上电后依次校准 4 个 macro，最后统一写码并使能；运行中只在空闲窗口重校准。', [
+    '<i class="sw blue"></i>上电：等 bandgap 与 R_EXT 稳定，所有 macro 保持 squelch。',
+    '<i class="sw amber"></i>逐 macro：每个 macro 用自己的 replica 校准 4 条 lane。',
+    '<i class="sw green"></i>写码：coarse 码在 macro 内共用，fine 码可逐 lane 不同。',
+    '重校准由温度 / 电压漂移触发，避免在 L0 数据流中产生毛刺。',
+  ])}
+
+    ${sect('单条 macro 的校准链路', '共享 100 Ω → I_REF → 电流镜 → replica → 比较器 / SAR → 码值')}
+    ${demo(refCalibSvg(), '共享的 100 Ω 把 bandgap 电压转换成参考电流；校准逻辑调整 replica 码值，直到驱动 / 端接与基准一致。', [
+    '<i class="sw amber"></i>共享 100 Ω：全 PHY 1 只，1% 精度，直接决定电流与阻抗误差。',
+    '<i class="sw blue"></i>Current Mirror：把 I_REF 复制到每个 macro 的校准支路。',
+    '<i class="sw green"></i>Replica：与实际驱动 / 端接同构，便于本地比较。',
+    'SAR / 比较器逐次调整码值；码值写入 lane 后才能进入训练与 L0。',
+  ])}
+    ${stateTable(['阶段', '动作', '判据'], REFRES_SEQ)}
+    ${stateTable(['规则', '内容'], REFRES_RULES)}
+
+    ${sect('公式与误差预算')}
+    ${formula([
+    '参考电流：I_REF = V_BG / R_EXT（R_EXT = 100 Ω，全 PHY 共享）',
+    '驱动电流：I_TX = G · I_REF · code / 2^N',
+    '端接阻抗：Z_term = R_unit · code（差分目标 100 Ω，与 R_EXT 同值）',
+    '电流分辨率：I_LSB = I_REF / 2^N',
+    '总误差 ≈ √((ΔR_EXT/R_EXT)² + (V_os/V_BG)² + (1/2^N)²)',
+    '分层误差：σ_total² = σ_R² + σ_macro² + σ_lane²',
+  ], `以共享 100 Ω、1% 电阻、8 bit 码为例：电阻贡献约 1%，量化约 0.2%，比较器失调按设计通常更小；
+     100 Ω 的误差是 4 个 macro 的共模项，macro / lane 之间的差异由本地 replica 与 fine 码吸收。`)}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有模拟 bandgap、比较器、SAR 或电阻网络，也不产生校准事件；模型只解释实现结构与误差来源。
+      具体的 R_EXT 阻值、码位宽、校准引擎数量与寄存器定义取决于 PHY 厂商，需以对应 PHY databook 为准；
+      能进入链路训练的前提是校准 done 且 error 未置位。</p>`;
+}
+
+/* ---------- PHY 时钟架构：Common Clock / SRS（SRIS）/ SNRS ---------- */
+
+const CLOCK_MODE = [
+  ['Common Clock（CC）', '1 个 100 MHz 源同时给 RP / EP', '同源 SSC，相位确定', '无频率差，只有走线 skew', '插卡、背板'],
+  ['SRS（SRIS）', '两端各自 100 MHz，源独立且都开 SSC', '独立 SSC，相位无关', 'ppm 差 + SSC 由 CDR / 弹性缓冲吸收', 'Riser、线缆、双端口'],
+  ['SNRS', '两端各自 100 MHz，均不开 SSC', '无 SSC', '只有 ppm 差', '低抖动本地时钟'],
+];
+
+const CLOCK_IMPL = [
+  ['输入选择', 'ref_pad / alt0 / alt1 三选一，refa / refb MUX 分给 MPLL A/B', '未用 alt 输入接地'],
+  ['PLL 拓扑', 'direct：MPLL 直接供 lane；cascaded：lane 内 RPLL 再倍频', '按速率与抖动预算选择'],
+  ['CDR 配置', 'SRS 需跟踪独立 SSC；SNRS 只跟踪 ppm；CC 相位确定', '模式由平台 / strap 决定'],
+  ['弹性缓冲', '吸收两端 ppm 差与 SSC 造成的频率漂移', '深度不足会溢出 / 下溢'],
+  ['SSC 开关', 'CC / SRS 开 SSC；SNRS 关闭', '两端必须一致'],
+  ['训练前提', '时钟模式与 CDR 配置完成后才进 LTSSM', 'LTSSM 不协商 SSC'],
+];
+
+const CLOCK_RULES = [
+  ['SSC 必须匹配', 'CC / SRS 两端都开 SSC；SNRS 两端都关；SRS ↔ SNRS 误配会失锁或反复重训'],
+  ['SRS 的 CDR', '接收端必须跟踪独立 SSC（典型 30 kHz、0 ~ −5000 ppm）与 ppm 偏差'],
+  ['SNRS 的 CDR', '无 SSC，只需跟踪两端晶振的 ppm 差，环路可以更窄'],
+  ['CC 的 skew', '同源但走线不等长会带来固定相位差，必须计入 lane 间采样预算'],
+  ['Repeat 限制', 'ref_repeat 只能接下一级 alt0 或 alt1 之一，不能同时接两个'],
+  ['弹性缓冲', 'ppm 差靠弹性缓冲吸收；深度不足会在长时间传输后溢出 / 下溢'],
+];
+
+const CLOCK_SYMPTOMS = [
+  ['一端 SSC 开、一端关', 'SRS 接收端 CDR 跟不上或误判，表现为失锁、重训、BER 升高'],
+  ['ppm 超出 CDR 牵引范围', '训练阶段就无法完成，反复 Recovery'],
+  ['CC 走线 skew 过大', 'lane 间采样偏移，眼图水平余量下降'],
+  ['Repeat 链过长', '附加 jitter 逐级累积，眼图闭合'],
+  ['弹性缓冲太浅', '短包正常、长包偶发溢出 / 下溢'],
+];
+
+/** CC / SRS / SNRS 三种 PHY 时钟架构对照。 */
+function clockModeSvg() {
+  const panel = (x, title, mode) => {
+    const src = (sx, label, color) => `<rect x="${sx}" y="58" width="96" height="32" rx="5" fill="#0c1729" stroke="${color}"/>
+      <text class="blk-expr" x="${sx + 48}" y="78" text-anchor="middle" style="font-size:7px">${label}</text>`;
+    const phy = (px, label) => `<rect x="${px}" y="146" width="96" height="34" rx="5" fill="#0c1729" stroke="#34d399"/>
+      <text class="blk-title" x="${px + 48}" y="162" text-anchor="middle" style="font-size:8px">${label}</text>
+      <text class="blk-expr" x="${px + 48}" y="174" text-anchor="middle" style="font-size:7px;fill:#34d399">PLL / CDR</text>`;
+    let sources;
+    if (mode === 'cc') {
+      sources = src(x + 67, 'OSC · SSC', '#38bdf8');
+    } else {
+      const ssc = mode === 'srs';
+      sources = src(x + 8, ssc ? 'OSC1 · SSC' : 'OSC1 · no SSC', '#38bdf8')
+        + src(x + 126, ssc ? 'OSC2 · SSC' : 'OSC2 · no SSC', '#a78bfa');
+    }
+    return `<g>
+      <rect x="${x}" y="18" width="230" height="252" rx="10" fill="rgba(56,189,248,0.03)" stroke="#2b4162"/>
+      <text class="blk-title" x="${x + 115}" y="38" text-anchor="middle" style="font-size:10px">${title}</text>
+      ${sources}
+      ${phy(x + 8, 'RP PHY')}
+      ${phy(x + 126, 'EP PHY')}
+      <line x1="${x + 104}" y1="163" x2="${x + 122}" y2="163" stroke="#22d3ee" stroke-width="1.4"/>
+      <polygon points="${x + 126},163 ${x + 118},159 ${x + 118},167" fill="#22d3ee"/>
+      <text class="arch-label" x="${x + 115}" y="140" text-anchor="middle" style="font-size:7px;fill:#22d3ee">PCIe Link</text>
+      ${mode === 'cc'
+        ? `<line x1="${x + 115}" y1="90" x2="${x + 115}" y2="108" stroke="#38bdf8" stroke-width="1.2"/>
+           <line x1="${x + 56}" y1="108" x2="${x + 174}" y2="108" stroke="#38bdf8" stroke-width="1.2"/>
+           <line x1="${x + 56}" y1="108" x2="${x + 56}" y2="142" stroke="#38bdf8" stroke-width="1.2"/>
+           <line x1="${x + 174}" y1="108" x2="${x + 174}" y2="142" stroke="#38bdf8" stroke-width="1.2"/>`
+        : `<line x1="${x + 56}" y1="90" x2="${x + 56}" y2="142" stroke="#38bdf8" stroke-width="1.2"/>
+           <line x1="${x + 174}" y1="90" x2="${x + 174}" y2="142" stroke="#a78bfa" stroke-width="1.2"/>`}
+      <text class="arch-note" x="${x + 115}" y="206" text-anchor="middle" style="font-size:8px">${
+  mode === 'cc' ? '同源、同 SSC，相位确定' : mode === 'srs' ? '独立 SSC + ppm，CDR 跟踪' : '无 SSC，仅 ppm 差'
+}</text>
+      <text class="arch-label" x="${x + 115}" y="228" text-anchor="middle" style="font-size:7px;fill:#fbbf24">${
+  mode === 'cc' ? 'CC' : mode === 'srs' ? 'SRS / SRIS' : 'SNRS'
+}</text>
+    </g>`;
+  };
+  return `<svg class="model-svg" viewBox="0 0 720 290" xmlns="http://www.w3.org/2000/svg">
+    ${panel(6, 'Common Clock', 'cc')}
+    ${panel(246, 'SRS / SRIS', 'srs')}
+    ${panel(486, 'SNRS', 'snrs')}
+    <text class="arch-note" x="8" y="284">两端时钟模式必须一致；SRS 的独立 SSC 由接收端 CDR 与弹性缓冲吸收，SNRS 只处理 ppm 差。</text>
+  </svg>`;
+}
+
+/** PHY 时钟架构：CC / SRS（SRIS）/ SNRS。 */
+export function phyClockModel(ctx = {}) {
+  const link = ctx.link || {};
+  const gen = link.gen ?? 5;
+  return `<div class="model-head">
+      <span class="model-badge">PHY · 时钟架构 CC / SRS / SNRS</span>
+      Gen${gen} · 100 MHz 参考 · 点面板与表格查看约束
+    </div>
+
+    ${sect('三种时钟架构', 'CC 同源同 SSC；SRS 独立源 + 独立 SSC；SNRS 独立源、无 SSC')}
+    ${demo(clockModeSvg(), '三种架构的区别在「源是否共享」与「是否开 SSC」，直接决定接收端 CDR 与弹性缓冲的配置。', [
+    '<i class="sw blue"></i>CC：一个 OSC 同时给 RP / EP，相位确定。',
+    '<i class="sw amber"></i>SRS / SRIS：两端各自开 SSC，频率与相位都独立。',
+    '<i class="sw green"></i>SNRS：两端各自关 SSC，只存在 ppm 差。',
+    '两端模式不匹配是最常见的时钟类训练失败原因。',
+  ])}
+    ${stateTable(['架构', '时钟源', 'SSC', '频率 / 相位', '典型场景'], CLOCK_MODE)}
+
+    ${sect('PHY 侧如何实现', '输入选择、PLL 拓扑、CDR 与弹性缓冲都要随模式配置')}
+    ${stateTable(['环节', '实现', '约束'], CLOCK_IMPL)}
+    <p class="hint">PHY 的 ref_pad / alt0 / alt1 选择、MPLL direct / cascaded、per-lane RPLL 与 CDR 带宽
+      需要和板级时钟架构一起确定；参考时钟输入与分配细节见「REF CLK / PLL」模型，参考电阻见「REF RES」模型。</p>
+
+    ${sect('规则与常见误配')}
+    ${stateTable(['规则', '内容'], CLOCK_RULES)}
+    ${stateTable(['现象', '可能原因'], CLOCK_SYMPTOMS)}
+
+    ${sect('公式')}
+    ${formula([
+    '频率偏差：Δf / f = ppm（两端独立晶振时取差值）',
+    'SSC：f(t) = f₀ · (1 − d/2 · (1 − cos(2π·f_m·t)))，d = 5000 ppm，f_m = 30 kHz',
+    'SRS 跟踪条件：CDR 环路带宽需覆盖 30 kHz 调制，并由弹性缓冲吸收剩余 ppm',
+    '弹性缓冲深度 ≥ ppm_total × 观测时间（按协议与实现取值）',
+    '抖动预算：J_total² = J_src² + J_rep² + J_spine²',
+  ], 'CC 的偏差主要来自走线 skew；SRS 同时有 ppm 与独立 SSC，接收端必须同时跟踪；SNRS 只需处理 ppm。')}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">模拟器没有实现 CDR 跟踪范围、弹性缓冲或 SSC 调制，也不根据时钟模式改变 LTSSM；
+      模型只解释三种架构与配置约束。实际 SSC 深度、ppm 容差、CDR 带宽与缓冲深度以 PCIe 规范与 PHY 数据手册为准；
+      训练前必须确认两端时钟模式一致。</p>`;
 }
 
 /** Gen1–6 参数差异对照，并说明“目标代际 vs 当前工作点”。 */
@@ -3351,6 +3895,118 @@ const ARCH_INFO = {
       meaning: '参考时钟的长期精度决定输出频率；其 ppm 偏差与 SSC 会直接传递到 VCO。',
       value: (s) => `100 MHz · ${s.refClk.ppm} ppm${s.refClk.ssc ? ' · SSC' : ''}`,
     },
+    'ref-src': {
+      title: 'REFCLK 100 MHz 输入',
+      kind: '时钟',
+      io: 'PHY 引脚 → 片内 ZDB',
+      formula: ['100 MHz 差分；CC 共源 / IR 独立源', 'SSC：0 ~ −5000 ppm，30 kHz 三角调制'],
+      meaning: '这是进入 x16 SerDes 的参考时钟；它先到片内 repeater，再分给 4 个 x4 macro 的本地 PLL。',
+      value: '100 MHz',
+    },
+    'ref-pd': {
+      title: 'ZDB 鉴相器',
+      kind: '时钟',
+      io: '输入 vs 反馈',
+      formula: ['φ_e = φ_in − φ_fb → 0'],
+      meaning: '零延迟缓冲把输出反馈回鉴相器，使输出边沿对齐输入；这是与普通 fan-out buffer 的关键区别。',
+      value: '输出对齐输入',
+    },
+    'ref-vco': {
+      title: 'ZDB VCO',
+      kind: '时钟',
+      io: '相位调整 → 扇出',
+      formula: ['f_out = f_in = 100 MHz', '只调相位，不改变频率'],
+      meaning: 'VCO 在环路内调整相位，使扇出后的时钟与输入同相；SSC 必须被跟踪而不是被滤除。',
+      value: '100 MHz',
+    },
+    'ref-fanout': {
+      title: '4 × x4 PMA macro 时钟传递',
+      kind: '时钟',
+      io: '1 → 4 个 macro',
+      formula: ['1 份输入复制到 4 个 x4 macro', '每份驱动 macro 本地 PLL / 时钟树', 'macro 间 skew 计入采样预算'],
+      meaning: 'x16 SerDes 内 4 个 macro 各有本地 PLL；repeater 保证它们拿到同相、同 SSC 的 100 MHz 参考。',
+      value: '1 → 4 macro',
+    },
+    'ref-res': {
+      title: 'R_EXT · 参考电阻',
+      kind: '硬件',
+      io: 'REFRES / RCOMP → 偏置',
+      formula: ['I_REF = V_BG / R_EXT', '建议 1% 或更好精度'],
+      meaning: '外接精密电阻把 bandgap 电压转换成参考电流；它决定 TX 驱动电流与 RX 端接阻抗的绝对精度。',
+      value: '1% 精密电阻',
+    },
+    'ref-cal': {
+      title: '校准比较器 / SAR',
+      kind: '校准',
+      io: 'Replica ↔ 参考',
+      formula: ['逐次逼近，直到 replica = I_REF', '码值范围有上下限'],
+      meaning: '校准 FSM 在训练前比较 replica 与参考，收敛出驱动 / 端接码值；开路或短路会让码值顶到边界。',
+      value: 'SAR 收敛',
+    },
+    'ref-apply': {
+      title: '校准码应用',
+      kind: '校准',
+      io: '码值 → TX / RX',
+      formula: ['Z_term = R_unit · code', '码值写入 lane 寄存器'],
+      meaning: '校准码决定实际摆幅与端接；L0 中重校准可能产生毛刺，应只在平台允许的空闲窗口进行。',
+      value: 'TX / RX 码值',
+    },
+    'ref-pad': {
+      title: 'ref_pad · 外部参考输入',
+      kind: '时钟',
+      io: 'PCB / 连接器 → PHY',
+      formula: ['100 MHz 差分', 'CC 与 STAR 分配的首选输入'],
+      meaning: '来自板级 OSC 或连接器的参考时钟；CC 拓扑下 RP 与 EP 最终都追溯到同一个源。',
+      value: '外部 100 MHz',
+    },
+    'ref-alt1': {
+      title: 'ref_alt0 / alt1 · 片内参考',
+      kind: '时钟',
+      io: '片内其它 PHY → MUX',
+      formula: ['用于 STAR on Die 与 Repeat Clock', '未使用时必须接地'],
+      meaning: '片内参考让多个 PHY 共用同一时钟而无需额外引脚；Repeat 模式下上一级 ref_repeat 只能接其中一个。',
+      value: '片内输入',
+    },
+    'ref-mux': {
+      title: 'refa / refb MUX',
+      kind: '时钟',
+      io: '三选一 → MPLL',
+      formula: ['refa_clk_sel[1:0] / refb_clk_sel[1:0]', 'MPLL A / B 可独立选源'],
+      meaning: '两个 MUX 分别服务 MPLL A / B，使双 PLL 可以工作在相同或不同的参考源上。',
+      value: '3:1 MUX',
+    },
+    'ref-mpll': {
+      title: 'MPLL A / B',
+      kind: '时钟',
+      io: '100 MHz → 链路速率',
+      formula: ['direct：MPLL 直接供 lane', 'cascaded：再经 RPLL 倍频 / 调相'],
+      meaning: 'MPLL 是主倍频器；direct 模式抖动更低，cascaded 模式便于 lane 内独立调相。',
+      value: '主 PLL',
+    },
+    'ref-lanemux': {
+      title: 'Per-lane 4:1 MUX',
+      kind: '时钟',
+      io: 'MPLL A/B → RPLL',
+      formula: ['txX_rpll_refsel[1:0]', '选择 MPLL A / B 或旁路'],
+      meaning: '每条 lane 可选择自己的参考，便于不同 lane 使用不同 PLL 或进入 bypass。',
+      value: 'per-lane 选源',
+    },
+    'ref-rpll': {
+      title: 'RPLL · per-lane PLL',
+      kind: '时钟',
+      io: 'MPLL → TX 时钟',
+      formula: ['cascaded 模式下再倍频 / 调相', 'bypass 时关闭'],
+      meaning: 'RPLL 让每条 lane 独立调整相位；级联会附加抖动，需要计入总预算。',
+      value: 'cascaded',
+    },
+    'ref-repeat': {
+      title: 'ref_repeat 输出',
+      kind: '时钟',
+      io: '本 PHY → 下一级 alt0/alt1',
+      formula: ['ref_repeat_clk_sel 选择源', '只能接下一级一个 alt 输入'],
+      meaning: 'Repeat Clock 拓扑用菊花链省时钟源；每级都会附加 jitter，链路越长预算越紧。',
+      value: '菊花链',
+    },
     'sig-pe': {
       title: 'φ_e · 相位误差',
       kind: '信号',
@@ -3382,6 +4038,56 @@ const ARCH_INFO = {
       formula: ['f_fb = f_vco / N', 'N = f_rate / f_REF'],
       meaning: '分频器把 VCO 频率降回参考量级，与 REF 比较形成闭环，实现 N 倍频。',
       value: (s) => `N = ${Math.round(s.rateGts / (s.refClk.freqMHz / 1000))}`,
+    },
+  },
+  refres: {
+    'ref-bg': {
+      title: 'Bandgap · 基准电压',
+      kind: '模拟',
+      io: 'V_BG → 电流镜',
+      formula: ['V_BG 与温度 / 电源相关性低', 'I_REF = V_BG / R_EXT'],
+      meaning: '带隙基准提供绝对电压参考；它本身很准，但驱动电流与端接阻抗会随 PVT 漂移，所以仍需校准。',
+      value: 'V_BG',
+    },
+    'ref-res': {
+      title: 'R_EXT · 共享 100 Ω 参考电阻',
+      kind: '硬件',
+      io: 'REFRES / RCOMP 引脚',
+      formula: ['外部 100 Ω · 1%，全 PHY 1 只', '4 个 x4 macro 共用', '开路 / 短路 → 码值顶到边界'],
+      meaning: '共享 100 Ω 同时设定参考电流与端接基准；它必须靠近引脚、短线、少过孔，噪声与误差会按比例进入全部 16 条 lane。',
+      value: '100 Ω · 共享',
+    },
+    'ref-cal': {
+      title: '校准控制器 · SAR + FSM',
+      kind: '数字',
+      io: '启动 / 码值分发',
+      formula: ['逐 macro 启动校准', '码值总线分发，回读校验', 'done / error 状态'],
+      meaning: '控制器负责校准顺序、SAR 逼近与码值分发；所有 macro 完成后才允许使能发送与进入训练。',
+      value: 'SAR + FSM',
+    },
+    'ref-pma0': {
+      title: 'x4 PMA Macro',
+      kind: '硬件',
+      io: '4 TX + 4 RX lane',
+      formula: ['共享 1 只 100 Ω，本地 replica', 'coarse 码在 macro 内共用', '4 条 lane 可并行校准'],
+      meaning: 'x16 SerDes 由 4 个 x4 macro 组成；每个 macro 的局部 PVT 不同，因此需要独立校准。',
+      value: '4 lane / macro',
+    },
+    'ref-lane': {
+      title: 'Lane · 逐 lane 微调',
+      kind: '硬件',
+      io: 'TX / RX 码值',
+      formula: ['fine trim：offset / duty / 1-tap', '粗码共享，细码独立'],
+      meaning: '即使同一 macro，4 条 lane 的器件失配也不同；逐 lane 细调用于压低 lane 间差异。',
+      value: 'fine trim',
+    },
+    'ref-replica': {
+      title: 'Replica + 比较器',
+      kind: '模拟',
+      io: '本地码值 → 比较结果',
+      formula: ['replica 与真实驱动 / 端接同构', '比较结果 → SAR 调码'],
+      meaning: 'replica 复制实际电路，使校准在本地完成；比较器失调与 replica 失配构成校准误差的一部分。',
+      value: '本地校准',
     },
   },
   pm: {

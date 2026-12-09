@@ -91,6 +91,8 @@
         <button class="menu-item" data-model="eq">EQ 均衡模型</button>
         <button class="menu-item" data-model="cdr">CDR 时钟恢复模型</button>
         <button class="menu-item" data-model="pll">REF CLK / PLL 模型</button>
+        <button class="menu-item" data-model="refres">REF RES 电阻校准</button>
+        <button class="menu-item" data-model="phyclk">PHY 时钟架构（CC / SRS / SNRS）</button>
         <button class="menu-item" data-model="eye">眼图与链路预算</button>
         <button class="menu-item" data-model="bert">BERT 误码测试</button>
         <p class="menu-group">链路模式</p>
@@ -287,7 +289,7 @@
         <p>Gen6 强制 Flit 模式（256B Flit、1b/1b PAM4）；Gen1–5 默认 Non-Flit，可在“模式”中切换对比。</p>
         <p>“LTSSM 电源管理”场景演示 L0s / L1.0–1.2 / L2（FTS、CLKREQ#、Beacon 唤醒），并包含热插拔：PRSNT# → 槽位上电 → PERST# 释放 → 训练 → DLLSC / 热插拔中断 → 安全拔出。</p>
         <p>“PHY 电气与均衡”场景演示 REF CLK/PLL、CDR 锁定、Equalization 收敛与 COM/眼图变化。</p>
-        <p>顶栏「典型模型」提供 EQ / CDR / REF CLK+PLL 的建模假设与动态演示，以及 PM 电源管理模型（L / D / P 状态、平台 / RP / EP 架构、CLKREQ# / Beacon / WAKE# 唤醒）与 RAS 可靠性模型（错误检测 → 分级 → 上报 → 隔离 → 恢复，含 AER / DPC / EDR / FLR / 热插拔）。</p>
+        <p>顶栏「典型模型」提供 EQ / CDR / REF CLK+PLL / REF RES / PHY 时钟架构（CC / SRS / SNRS）的建模假设与动态演示，以及 PM 电源管理模型（L / D / P 状态、平台 / RP / EP 架构、CLKREQ# / Beacon / WAKE# 唤醒）与 RAS 可靠性模型（错误检测 → 分级 → 上报 → 隔离 → 恢复，含 AER / DPC / EDR / FLR / 热插拔）。</p>
         <p>“Gen6 Flit 深入”场景演示 256B 布局与预设故障/重传流程；不执行标准 FM 编码或 CRC/FEC 算法。</p>
         <p>“Loopback / BERT”提供 Internal（器件内部）与 External（经通道）两套<b>独立</b>环回配置，顶栏选择后一次只运行一种，可分别选择 PRBS7/9/11/15/23/31 图案。</p>
         <p>“设备枚举”场景演示 CfgRd0 / CfgWr0、BAR 探测/分配与 Memory Space 使能。</p>

@@ -33,7 +33,7 @@ import {
 import { eyeSvg, pam4UiSvg } from './ui/eye.js';
 import { GEN_RATE } from './core/packet.js';
 import {
-  eqModel, cdrModel, pllModel, genModel, pmModel, rasModel, orderingModel,
+  eqModel, cdrModel, pllModel, refResModel, phyClockModel, genModel, pmModel, rasModel, orderingModel,
   doeModel, ideModel, tdispModel, mctpModel, cxsModel, archInfo,
   L_STATE_ROWS, D_DEF, P_DEF, PM_LAYERS,
 } from './ui/models.js';
@@ -556,6 +556,12 @@ function modelHtml(kind) {
   if (kind === 'cxs') {
     return cxsModel({ link: sim.link.snapshot() });
   }
+  if (kind === 'refres') {
+    return refResModel({ link: sim.link.snapshot() });
+  }
+  if (kind === 'phyclk') {
+    return phyClockModel({ link: sim.link.snapshot() });
+  }
   return eqModel(s, eqPhasePreview);
 }
 
@@ -777,6 +783,14 @@ function openMctpModel() {
 
 function openCxsModel() {
   openModel('cxs', '典型模型 · CXS over CXL 芯片间互连');
+}
+
+function openRefResModel() {
+  openModel('refres', '典型模型 · REF RES 电阻校准');
+}
+
+function openPhyClockModel() {
+  openModel('phyclk', '典型模型 · PHY 时钟架构 CC / SRS / SNRS');
 }
 
 const SCENARIO_MECH = {
@@ -1703,6 +1717,8 @@ modelMenuList.addEventListener('click', (e) => {
     tdisp: openTdispModel,
     mctp: openMctpModel,
     cxs: openCxsModel,
+    refres: openRefResModel,
+    phyclk: openPhyClockModel,
     eye: openEye,
     bert: openBert,
     compare: openCompare,

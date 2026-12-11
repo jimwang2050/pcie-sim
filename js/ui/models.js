@@ -527,7 +527,7 @@ function pllDemo(s) {
     <line class="sv-axis" x1="662" y1="24" x2="662" y2="68" stroke-dasharray="2 3"/>
     <line x1="${edgeX}" y1="68" x2="${edgeX}" y2="76" stroke="#94a3b8" stroke-width="0.8" opacity="0.8"/>
     <text class="sv-label" x="${edgeX}" y="86" text-anchor="middle">理想边沿</text>
-    <text class="sv-label" x="440" y="96">红色 = jitter ${s.pll.jitterPs} ps（示意） · 灰虚线 = 理想边沿</text>
+    <text class="sv-label" x="440" y="96">红 = jitter ${s.pll.jitterPs} ps（放大 40×）</text>
     <text class="scope-tag" x="16" y="100">TRIG ↑ AUTO</text>
     <text class="scope-tag" x="704" y="100" text-anchor="end">${divPs} ps/div</text>
 
@@ -785,8 +785,8 @@ const REF_DIST = [
 function phyRefMuxSvg() {
   const box = (x, y, w, h, title, sub, color, key) => `<g class="arch-link"${key ? ` data-arch="${key}" role="button" tabindex="0"` : ''}>
     <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="#0c1729" stroke="${color}"/>
-    <text class="blk-title" x="${x + w / 2}" y="${y + 18}" text-anchor="middle" style="font-size:8px">${title}</text>
-    ${sub ? `<text class="blk-expr" x="${x + w / 2}" y="${y + 31}" text-anchor="middle" style="fill:${color};font-size:7px">${sub}</text>` : ''}
+    <text class="blk-title" x="${x + w / 2}" y="${y + 18}" text-anchor="middle" style="font-size:10px">${title}</text>
+    ${sub ? `<text class="blk-expr" x="${x + w / 2}" y="${y + 31}" text-anchor="middle" style="fill:${color};font-size:8.5px">${sub}</text>` : ''}
   </g>`;
   return `<svg class="model-svg" viewBox="0 0 720 330" xmlns="http://www.w3.org/2000/svg">
     <rect x="8" y="18" width="704" height="296" rx="12" fill="rgba(56,189,248,0.03)"
@@ -846,15 +846,15 @@ function refDistSvg() {
   const panel = (x, y, title, mode) => {
     const osc = mode === 'die'
       ? `<rect x="${x + 10}" y="${y + 52}" width="58" height="28" rx="4" fill="#0c1729" stroke="#38bdf8"/>
-         <text class="blk-expr" x="${x + 39}" y="${y + 70}" text-anchor="middle" style="font-size:7px">OSC</text>
+         <text class="blk-expr" x="${x + 39}" y="${y + 70}" text-anchor="middle" style="font-size:8.5px">OSC</text>
          <rect x="${x + 78}" y="${y + 44}" width="36" height="44" rx="4" fill="#0c1729" stroke="#94a3b8"/>
-         <text class="blk-expr" x="${x + 96}" y="${y + 68}" text-anchor="middle" style="font-size:7px">BUF</text>`
+         <text class="blk-expr" x="${x + 96}" y="${y + 68}" text-anchor="middle" style="font-size:8.5px">BUF</text>`
       : `<rect x="${x + 10}" y="${y + 52}" width="58" height="28" rx="4" fill="#0c1729" stroke="#38bdf8"/>
-         <text class="blk-expr" x="${x + 39}" y="${y + 70}" text-anchor="middle" style="font-size:7px">OSC</text>`;
+         <text class="blk-expr" x="${x + 39}" y="${y + 70}" text-anchor="middle" style="font-size:8.5px">OSC</text>`;
     const phy0y = y + 36;
     const phy1y = mode === 'repeat' ? y + 100 : y + 88;
     const phy = (px, py, label) => `<rect x="${px}" y="${py}" width="92" height="26" rx="4" fill="#0c1729" stroke="#34d399"/>
-      <text class="blk-expr" x="${px + 46}" y="${py + 17}" text-anchor="middle" style="font-size:7px">${label}</text>`;
+      <text class="blk-expr" x="${px + 46}" y="${py + 17}" text-anchor="middle" style="font-size:8.5px">${label}</text>`;
     return `<g>
       <rect x="${x}" y="${y}" width="338" height="140" rx="8" fill="rgba(56,189,248,0.03)" stroke="#2b4162"/>
       <text class="arch-label" x="${x + 12}" y="${y + 18}" style="fill:#7b93b1">${title}</text>
@@ -867,7 +867,7 @@ function refDistSvg() {
       ${mode === 'repeat'
         ? `<line x1="${x + 306}" y1="${phy0y + 26}" x2="${x + 306}" y2="${phy1y - 4}" stroke="#fbbf24" stroke-width="1.2"/>
            <polygon points="${x + 306},${phy1y} ${x + 302},${phy1y - 8} ${x + 310},${phy1y - 8}" fill="#fbbf24"/>
-           <text class="arch-label" x="${x + 298}" y="${y + 82}" text-anchor="end" style="fill:#fbbf24;font-size:7px">ref_repeat</text>`
+           <text class="arch-label" x="${x + 298}" y="${y + 82}" text-anchor="end" style="fill:#fbbf24;font-size:8.5px">ref_repeat</text>`
         : `<line x1="${x + 150}" y1="${y + 66}" x2="${x + 150}" y2="${phy1y + 13}" stroke="#38bdf8" stroke-width="1.1"/>
            <line x1="${x + 150}" y1="${phy1y + 13}" x2="${x + 210}" y2="${phy1y + 13}" stroke="#38bdf8" stroke-width="1.1"/>`}
     </g>`;
@@ -1111,7 +1111,7 @@ function refResArchSvg() {
     ${macros.map((i) => `<g class="arch-link" data-arch="ref-pma0" role="button" tabindex="0">
       <rect x="${mx(i)}" y="132" width="160" height="252" rx="10" fill="rgba(56,189,248,0.04)"
         stroke="#2b4162" stroke-dasharray="6 4"/>
-      <text class="blk-title" x="${mx(i) + 80}" y="150" text-anchor="middle" style="font-size:8px">PMA Macro ${i} · x4</text>
+      <text class="blk-title" x="${mx(i) + 80}" y="150" text-anchor="middle" style="font-size:10px">PMA Macro ${i} · x4</text>
       ${[0, 1, 2, 3].map((l) => `<g class="arch-link" data-arch="ref-lane" role="button" tabindex="0">
         <rect x="${mx(i) + 10}" y="${162 + l * 34}" width="140" height="26" rx="4" fill="#0c1729" stroke="#38bdf8"/>
         <text class="blk-expr" x="${mx(i) + 80}" y="${179 + l * 34}" text-anchor="middle">Lane ${l} · TX / RX</text>
@@ -1139,7 +1139,7 @@ function refCalFlowSvg() {
   let x = 22;
   const parts = boxes.map(([t, c], i) => {
     let out = `<rect x="${x}" y="48" width="${w}" height="46" rx="8" fill="#0c1729" stroke="${c}"/>
-      <text class="blk-title" x="${x + w / 2}" y="75" text-anchor="middle" style="font-size:8px">${t}</text>`;
+      <text class="blk-title" x="${x + w / 2}" y="75" text-anchor="middle" style="font-size:10px">${t}</text>`;
     if (i < boxes.length - 1) {
       out += `<line x1="${x + w}" y1="71" x2="${x + w + gap - 4}" y2="71" stroke="${c}" stroke-width="1.3"/>
         <polygon points="${x + w + gap},71 ${x + w + gap - 8},67 ${x + w + gap - 8},75" fill="${c}"/>`;
@@ -1251,10 +1251,10 @@ const CLOCK_SYMPTOMS = [
 function clockModeSvg() {
   const panel = (x, title, mode) => {
     const src = (sx, label, color) => `<rect x="${sx}" y="58" width="96" height="32" rx="5" fill="#0c1729" stroke="${color}"/>
-      <text class="blk-expr" x="${sx + 48}" y="78" text-anchor="middle" style="font-size:7px">${label}</text>`;
+      <text class="blk-expr" x="${sx + 48}" y="78" text-anchor="middle" style="font-size:8.5px">${label}</text>`;
     const phy = (px, label) => `<rect x="${px}" y="146" width="96" height="34" rx="5" fill="#0c1729" stroke="#34d399"/>
-      <text class="blk-title" x="${px + 48}" y="162" text-anchor="middle" style="font-size:8px">${label}</text>
-      <text class="blk-expr" x="${px + 48}" y="174" text-anchor="middle" style="font-size:7px;fill:#34d399">PLL / CDR</text>`;
+      <text class="blk-title" x="${px + 48}" y="162" text-anchor="middle" style="font-size:10px">${label}</text>
+      <text class="blk-expr" x="${px + 48}" y="174" text-anchor="middle" style="font-size:8.5px;fill:#34d399">PLL / CDR</text>`;
     let sources;
     if (mode === 'cc') {
       sources = src(x + 67, 'OSC · SSC', '#38bdf8');
@@ -1271,7 +1271,7 @@ function clockModeSvg() {
       ${phy(x + 126, 'EP PHY')}
       <line x1="${x + 104}" y1="163" x2="${x + 122}" y2="163" stroke="#22d3ee" stroke-width="1.4"/>
       <polygon points="${x + 126},163 ${x + 118},159 ${x + 118},167" fill="#22d3ee"/>
-      <text class="arch-label" x="${x + 115}" y="140" text-anchor="middle" style="font-size:7px;fill:#22d3ee">PCIe Link</text>
+      <text class="arch-label" x="${x + 115}" y="140" text-anchor="middle" style="font-size:8.5px;fill:#22d3ee">PCIe Link</text>
       ${mode === 'cc'
         ? `<line x1="${x + 115}" y1="90" x2="${x + 115}" y2="108" stroke="#38bdf8" stroke-width="1.2"/>
            <line x1="${x + 56}" y1="108" x2="${x + 174}" y2="108" stroke="#38bdf8" stroke-width="1.2"/>
@@ -1279,10 +1279,10 @@ function clockModeSvg() {
            <line x1="${x + 174}" y1="108" x2="${x + 174}" y2="142" stroke="#38bdf8" stroke-width="1.2"/>`
         : `<line x1="${x + 56}" y1="90" x2="${x + 56}" y2="142" stroke="#38bdf8" stroke-width="1.2"/>
            <line x1="${x + 174}" y1="90" x2="${x + 174}" y2="142" stroke="#a78bfa" stroke-width="1.2"/>`}
-      <text class="arch-note" x="${x + 115}" y="206" text-anchor="middle" style="font-size:8px">${
+      <text class="arch-note" x="${x + 115}" y="206" text-anchor="middle" style="font-size:10px">${
   mode === 'cc' ? '同源、同 SSC，相位确定' : mode === 'srs' ? '独立 SSC + ppm，CDR 跟踪' : '无 SSC，仅 ppm 差'
 }</text>
-      <text class="arch-label" x="${x + 115}" y="228" text-anchor="middle" style="font-size:7px;fill:#fbbf24">${
+      <text class="arch-label" x="${x + 115}" y="228" text-anchor="middle" style="font-size:8.5px;fill:#fbbf24">${
   mode === 'cc' ? 'CC' : mode === 'srs' ? 'SRS / SRIS' : 'SNRS'
 }</text>
     </g>`;
@@ -2397,7 +2397,7 @@ function doeArch() {
     const yy = regY + 46 + i * 20;
     return `<line x1="198" y1="${yy - 13}" x2="360" y2="${yy - 13}" stroke="#22314c"/>
       <text class="blk-expr" x="200" y="${yy}" style="fill:#7b93b1">${off}</text>
-      <text class="blk-title" x="238" y="${yy}" style="font-size:8px">${name}</text>`;
+      <text class="blk-title" x="238" y="${yy}" style="font-size:10px">${name}</text>`;
   }).join('');
   return `<svg class="model-svg" viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg">
     <rect x="170" y="26" width="536" height="224" rx="14" fill="rgba(30,58,95,0.12)"
@@ -2730,7 +2730,7 @@ function idePrefixSvg() {
   const bits = (x, y, n) => Array.from({ length: n }, (_, i) => `<text class="blk-val"
     x="${x + i * CW + (CW - 1) / 2}" y="${y - 5}" text-anchor="middle">${7 - i}</text>`).join('');
   const hex = (x, values) => values.map((v, i) => `<text class="blk-title"
-    x="${x + i * CW + (CW - 1) / 2}" y="65" text-anchor="middle" style="font-size:8px">${v}</text>`).join('');
+    x="${x + i * CW + (CW - 1) / 2}" y="65" text-anchor="middle" style="font-size:10px">${v}</text>`).join('');
 
   const byte0 = `${cell(BX[0], 46, '#38bdf8')}${cell(BX[0] + CW, 46, '#38bdf8')}${cell(BX[0] + 2 * CW, 46, '#38bdf8')}${cell(BX[0] + 3 * CW, 46, '#38bdf8')}
     ${cell(BX[0] + 4 * CW, 46, '#a78bfa')}${cell(BX[0] + 5 * CW, 46, '#a78bfa')}${cell(BX[0] + 6 * CW, 46, '#a78bfa')}${cell(BX[0] + 7 * CW, 46, '#a78bfa')}
@@ -3625,7 +3625,7 @@ function cxsFlowSvg() {
   return `<svg class="model-svg" viewBox="0 0 720 280" xmlns="http://www.w3.org/2000/svg">
     ${lanes.map((x, i) => `<line x1="${x}" y1="34" x2="${x}" y2="248" stroke="#22314c" stroke-dasharray="4 4"/>
       <rect x="${x - 52}" y="14" width="104" height="20" rx="6" fill="#0c1729" stroke="#2b4162"/>
-      <text class="blk-title" x="${x}" y="28" text-anchor="middle" style="font-size:8px">${labels[i]}</text>`).join('')}
+      <text class="blk-title" x="${x}" y="28" text-anchor="middle" style="font-size:10px">${labels[i]}</text>`).join('')}
     ${steps.map(mk).join('')}
     <text class="arch-note" x="10" y="270">CXL.cache 场景会额外出现 SNP（HN-F → 设备）与 RSP；数据仍走 DAT 通道。</text>
   </svg>`;
@@ -3644,7 +3644,7 @@ function cxsStatesSvg() {
   let x = 22;
   const parts = boxes.map(([t, c], i) => {
     let out = `<rect x="${x}" y="38" width="${w}" height="46" rx="8" fill="#0c1729" stroke="${c}"/>
-      <text class="blk-title" x="${x + w / 2}" y="65" text-anchor="middle" style="font-size:9px">${t}</text>`;
+      <text class="blk-title" x="${x + w / 2}" y="65" text-anchor="middle" style="font-size:10px">${t}</text>`;
     if (i < boxes.length - 1) {
       out += `<line x1="${x + w}" y1="61" x2="${x + w + gap - 4}" y2="61" stroke="${c}" stroke-width="1.3"/>
         <polygon points="${x + w + gap},61 ${x + w + gap - 8},57 ${x + w + gap - 8},65" fill="${c}"/>`;

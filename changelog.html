@@ -211,9 +211,9 @@
     <h2>每次更新，记下可验证的变化</h2>
     <p>按发布时间倒序排列。条目来自实际提交与回归结果，只列对使用者可见的功能、行为修正与验证结论。</p>
     <div class="stats">
-      <span class="stat"><b>17</b> 个典型模型</span>
+      <span class="stat"><b>21</b> 个典型模型</span>
       <span class="stat"><b>13</b> 个协议场景</span>
-      <span class="stat"><b>137</b> 项模型回归</span>
+      <span class="stat"><b>141</b> 项模型回归</span>
       <span class="stat"><b>3</b> 浏览器冒烟</span>
     </div>
   </section>
@@ -222,7 +222,46 @@
 
     <article class="release">
       <div class="card">
-        <div class="meta"><time datetime="2026-12-10">2026-12-10</time><span class="ver">当前</span></div>
+        <div class="meta"><time datetime="2026-12-13">2026-12-13</time><span class="ver">当前</span></div>
+        <h3>CXL Trace 入口与 ACE-Lite 编码细化</h3>
+        <p class="lead">顶栏新增 CXL Trace 跳转入口，并把 ACE-Lite 的关键字段编码表改成一行一个取值。</p>
+        <ul>
+          <li><span class="tag new">新增</span>顶栏入口「CXL Trace ↗」，跳转到 CXL 3.2 模拟器（<code>cxl32-sim.html</code>），与性能实验室、更新日志并列。</li>
+          <li><span class="tag chg">调整</span>ACE-Lite 关键字段编码表改为「字段占一行、编码多行」：AxDOMAIN 4 种、ARSNOOP / AWSNOOP 各 2 / 3 种、AxBAR 2 种、AxCACHE 4 个位含义、ACSNOOP 6 种、CRRESP 4 个状态位，编码取值与含义逐行对齐。</li>
+          <li><span class="tag chg">调整</span>编码类长表在弹窗内不再限制高度内滚动，整表随页面展开。</li>
+          <li><span class="tag test">验证</span>141 项回归通过；1920 / 2560 / 3840 视口下 21 个模型无横向溢出，390px 移动端正常。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-12-11">2026-12-11</time></div>
+        <h3>大屏可读性、CXS / N2 多芯片与 TPH / PTM / ACE-Lite</h3>
+        <p class="lead">按 27 寸 / 4K 屏的阅读距离放大典型模型弹窗，补齐 CXS over CXL 的 PHY 与建链，新增 Neoverse N2 多芯片、TPH、PTM 与 ACE-Lite inbound 四个模型。</p>
+        <ul>
+          <li><span class="tag chg">调整</span>典型模型弹窗宽度 780 → 920px，并在 ≥1500px / ≥1900px 视口放宽到 1120px / 1240px。</li>
+          <li><span class="tag chg">调整</span>弹窗正文、表格、公式与演示说明统一提字号、加行高并调亮次级文字；SVG 架构图与示波器文字放大后开启字体平滑。</li>
+          <li><span class="tag new">新增</span>ACE-Lite inbound 模型：AR / R、AW / W、B、AC、CR、CD 七通道信号图，关键字段编码按「一行一个取值」展开（AxDOMAIN 4 种、ARSNOOP / AWSNOOP 各 2 / 3 种、AxBAR、AxCACHE 4 位含义、ACSNOOP 6 种、CRRESP 4 个状态位），PCIe 事务映射与 inbound snoop 四步流程。</li>
+          <li><span class="tag new">新增</span>ACE-Lite 逐条信号物理含义：15 条信号的位宽与方向（含 AWATOP 原子、ARLEN 跨 4 KB 拆分、ARUSER 奇偶校验、TPH 的 TH / PH / ST、CPL_STAT 的 SC / UR / RRS / CA、CSYSREQ / CACTIVE、ACLK / ARESETn），以及控制来源、错误映射（SLVERR / DECERR → CA）与低功耗取舍。</li>
+          <li><span class="tag new">新增</span>TPH 模型：ST 模式与 Extended 模式（TPH TLP Prefix）的区别、TPH Requester 扩展能力（0017h）与 ST 表、DMA → TLP → RC 落点五段流程，以及「hint 可被忽略」的边界。</li>
+          <li><span class="tag new">新增</span>PTM 模型：Time Source / Responder / Requester 角色、PTM Request / Response 四次时间戳（t1–t4）时序、offset 与单向延迟公式、逐跳误差与漂移来源。</li>
+          <li><span class="tag new">新增</span>Neoverse N2 多芯片模型：两颗 CPU chip 的 CMN-700 mesh 经 CML 组成一个逻辑 mesh，双 chip 参考架构 + 跨片读六步动画。</li>
+          <li><span class="tag new">新增</span>CML 物理链路构建：建链六步（上电复位 → 参考时钟 / D2D PLL → PHY 训练 → CML 握手 → 一致性域合并 → 跨片 snoop），链层 / 建链步骤 / 建链要点三张表，说明物理层由 Die-to-Die PHY 提供、训练完成前端口必须保持 down。</li>
+          <li><span class="tag new">新增</span>一致性机制表：单一 Home、随 Home 的目录式 Snoop Filter、经 CML 的跨片 snoop、CHI 排序、写回唯一性、DVM 与 far atomic，并解释为什么每个地址只能有一个 Home。</li>
+          <li><span class="tag new">新增</span>与 CXL.cache / CXL.mem / 非一致分区的对照，以及配置一致、链路训练、延迟、带宽、故障域、时钟等约束与代价；T_local / T_remote 与有效带宽公式。</li>
+          <li><span class="tag new">新增</span>CXS over CXL 参考架构补 SerDes PHY（PCS / PMA / PLL），两侧 PHY 之间标出芯片间差分链路与 CXL.cache / mem、CXL.io 两个面；PHY 宽度随链路换算，lane 按 4 lane 一组绑定到 x4 PMA macro（x16 = 4 个、x8 = 2 个、x4 = 1 个）。</li>
+          <li><span class="tag new">新增</span>物理层建链六步：上电复位 → REF CLK / PLL → Detect → Polling → Configuration → L0，附 PHY 子模块职责表与降宽 / 降速策略。</li>
+          <li><span class="tag new">新增</span>PHY、芯片间链路、LTSSM 三个可点击浮窗；T_total 公式补 T_PHY_tx / T_PHY_rx 与 Retimer 一跳。</li>
+          <li><span class="tag fix">修复</span>REF CLK 示波器演示中 jitter 说明与「ps/div」刻度文字重叠。</li>
+          <li><span class="tag test">验证</span>141 项回归通过；1920 / 2560 / 3840 视口下 21 个模型无横向溢出，390px 移动端正常。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-12-10">2026-12-10</time></div>
         <h3>PHY 参考时钟与时钟架构</h3>
         <p class="lead">补全 REF CLK / PLL，并把参考电阻与 CC / SRS / SNRS 时钟架构分别拆成独立模型。</p>
         <ul>
@@ -355,7 +394,7 @@
 </main>
 
 <footer>
-  记录范围：<code>main</code> 分支已发布的功能与行为变更 · 最近更新 2026-12-10 · 在线演示
+  记录范围：<code>main</code> 分支已发布的功能与行为变更 · 最近更新 2026-12-13 · 在线演示
   <a href="https://jimwang2050.github.io/pcie-sim/">jimwang2050.github.io/pcie-sim</a>
 </footer>
 

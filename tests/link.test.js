@@ -32,7 +32,7 @@ import { buildFlitGen6 } from '../js/scenarios/flit_gen6.js';
 import { buildEnumeration } from '../js/scenarios/enumeration.js';
 import { interpretEvent } from '../js/core/event_info.js';
 import { inspectorHtml } from '../js/ui/panels.js';
-import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel, pllModel, refResModel, phyClockModel } from '../js/ui/models.js';
+import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel, n2mcModel, acelModel, tphModel, ptmModel, pllModel, refResModel, phyClockModel } from '../js/ui/models.js';
 
 test('TS1 有序集编解码往返一致', () => {
   const pkt = buildOrderedSet('TS1', { gen: 3, width: 8, nFts: 12, laneNumbers: [0, 1, 2, 3, 4, 5, 6, 7] });
@@ -491,13 +491,90 @@ test('CXS over CXL 典型模型：芯片间一致性与启动状态机', () => {
   const html = cxsModel({ link: { gen: 5, width: 16, flitMode: false } });
   for (const text of ['CXS', 'CXL.cache', 'CXL.mem', 'CXL.io', 'CHI', 'HN-F', 'SN-F',
     'DCOH', 'HDM Decoder', 'Snoop Filter', 'multi-stream', 'ReadShared',
-    'L0 / PCIe', 'CXS 信用', 'T_total', '55–60 GB/s']) {
+    'L0 / PCIe', 'CXS 信用', 'T_total', '55–60 GB/s',
+    'PCIe / CXL PHY', 'x16 · 4 × x4 PMA', 'LTSSM', 'Detect', 'Polling', 'Configuration',
+    'AC 耦合', 'Retimer', '弹性缓冲', 'T_PHY_tx']) {
     assert.ok(html.includes(text), `CXS 模型缺少 ${text}`);
   }
   assert.ok(html.includes('data-arch="cxs-cxs"'), 'CXS 方块应可点击');
+  assert.ok(html.includes('data-arch="cxs-phy"'), 'PHY 方块应可点击');
+  assert.ok(html.includes('data-arch="cxs-link"'), '芯片间链路应可点击');
   const cxs = archInfo('cxs', 'cxs-cxs', {}, null);
   assert.ok(cxs && cxs.formula.some((f) => f.includes('信用')), 'CXS 浮窗缺少信用流控');
   assert.ok(archInfo('cxs', 'cxs-ctrl', {}, null), 'CXL 控制器浮窗缺失');
+  const phy = archInfo('cxs', 'cxs-phy', {}, null);
+  assert.ok(phy && phy.formula.some((f) => f.includes('PMA')), 'PHY 浮窗缺少 PMA 结构');
+  assert.ok(archInfo('cxs', 'cxs-link', {}, null), '芯片间链路浮窗缺失');
+  const ltssm = archInfo('cxs', 'cxs-ltssm', {}, null);
+  assert.ok(ltssm && ltssm.formula.some((f) => f.includes('Polling')), 'LTSSM 浮窗缺少 Polling');
+  // lane 按 4 lane 一组绑定到 x4 PMA macro：x8 = 2 个、x4 = 1 个
+  assert.ok(cxsModel({ link: { gen: 5, width: 8 } }).includes('x8 · 2 × x4 PMA'), 'x8 应为 2 个 x4 macro');
+  assert.ok(cxsModel({ link: { gen: 5, width: 4 } }).includes('x4 · 1 × x4 PMA'), 'x4 应为 1 个 x4 macro');
+});
+
+test('Neoverse N2 多芯片模型：CML 跨片一致性', () => {
+  const html = n2mcModel({ link: { gen: 5, width: 16 } });
+  for (const text of ['CML', 'CMN-700', 'HN-F', 'Snoop Filter', 'RN-F', 'SN-F', 'NodeID',
+    'DVM', 'ReadShared', 'MakeUnique', 'WriteBack', '非一致分区', 'T_remote', 'T_CML',
+    '物理链路构建', 'Die-to-Die PHY', 'CML 握手', '一致性域合并', 'credit', 'lane 对齐']) {
+    assert.ok(html.includes(text), `N2 多芯片模型缺少 ${text}`);
+  }
+  for (const key of ['n2mc-rnf', 'n2mc-mesh', 'n2mc-hnf', 'n2mc-snf', 'n2mc-cml', 'n2mc-d2d']) {
+    assert.ok(html.includes(`data-arch="${key}"`), `${key} 方块应可点击`);
+    assert.ok(archInfo('n2mc', key, {}, null), `${key} 浮窗缺失`);
+  }
+  const cml = archInfo('n2mc', 'n2mc-cml', {}, null);
+  assert.ok(cml.formula.some((f) => f.includes('SNP')), 'CML 浮窗缺少 SNP / DAT 通道');
+  const d2d = archInfo('n2mc', 'n2mc-d2d', {}, null);
+  assert.ok(d2d.formula.some((f) => f.includes('de-skew')), 'D2D PHY 浮窗缺少训练内容');
+});
+
+test('TPH 典型模型：Steering Tag 与两种模式', () => {
+  const html = tphModel();
+  for (const text of ['TPH', 'Steering Tag', 'ST 模式', 'Extended TPH', 'TPH TLP Prefix',
+    '0017h', 'ST 表', '实现', 'LLC slice', 'snoop']) {
+    assert.ok(html.includes(text), `TPH 模型缺少 ${text}`);
+  }
+  for (const key of ['tph-ep', 'tph-req', 'tph-tlp', 'tph-rc', 'tph-target']) {
+    assert.ok(html.includes(`data-arch="${key}"`), `${key} 方块应可点击`);
+    assert.ok(archInfo('tph', key, {}, null), `${key} 浮窗缺失`);
+  }
+  const req = archInfo('tph', 'tph-req', {}, null);
+  assert.ok(req.formula.some((f) => f.includes('0017h')), 'TPH Requester 浮窗缺少扩展能力编号');
+});
+
+test('PTM 典型模型：四次时间戳与误差来源', () => {
+  const html = ptmModel();
+  for (const text of ['PTM', 'PTM Request', 'PTM Response', 'offset', 't1', 't4',
+    '001Fh', 'Time Source', 'Requester', '漂移', 'L0']) {
+    assert.ok(html.includes(text), `PTM 模型缺少 ${text}`);
+  }
+  for (const key of ['ptm-source', 'ptm-relay', 'ptm-requester', 'ptm-gap']) {
+    assert.ok(html.includes(`data-arch="${key}"`), `${key} 方块应可点击`);
+    assert.ok(archInfo('ptm', key, {}, null), `${key} 浮窗缺失`);
+  }
+  const req = archInfo('ptm', 'ptm-requester', {}, null);
+  assert.ok(req.formula.some((f) => f.includes('offset')), 'PTM Requester 浮窗缺少 offset 计算');
+});
+
+test('ACE-Lite inbound 模型：信号与 snoop 流程', () => {
+  const html = acelModel({ link: { gen: 5, width: 16 } });
+  for (const text of ['ACE-Lite', 'inbound', 'ARADDR', 'ARSNOOP', 'ARDOMAIN', 'ARCACHE', 'AWSNOOP',
+    'ACSNOOP', 'CRRESP', 'CDDATA', 'ReadNoSnoop', 'ReadOnce', 'WriteUnique',
+    'SnpMakeInvalid', 'PassDirty', 'DVM', 'CD 必须先于 CR',
+    'AWATOP', 'ARUSER', 'CPL_STAT', 'WriteLineUnique', '4 KB', 'CACTIVE',
+    '00 非共享', '01 Inner Shareable', '10 Outer Shareable', '11 System',
+    'SnpCleanInvalid', 'PassDirty = 1', 'WasUnique = 1', 'bit1 Modifiable = 1']) {
+    assert.ok(html.includes(text), `ACE-Lite 模型缺少 ${text}`);
+  }
+  for (const key of ['acel-ar', 'acel-aw', 'acel-ac', 'acel-cr', 'acel-cd']) {
+    assert.ok(html.includes(`data-arch="${key}"`), `${key} 通道应可点击`);
+    assert.ok(archInfo('acel', key, {}, null), `${key} 浮窗缺失`);
+  }
+  const ac = archInfo('acel', 'acel-ac', {}, null);
+  assert.ok(ac.formula.some((f) => f.includes('ACSNOOP')), 'AC 浮窗缺少 snoop 编码');
+  const cr = archInfo('acel', 'acel-cr', {}, null);
+  assert.ok(cr.formula.some((f) => f.includes('CRRESP')), 'CR 浮窗缺少 CRRESP');
 });
 
 test('REF CLK 典型模型：中继器与扇出', () => {

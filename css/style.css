@@ -60,6 +60,10 @@ html[data-theme="light"] .topo-bus {
 
 .brand { display: flex; align-items: center; gap: 10px; }
 .perf-entry { color: #7dd3fc; font-size: 12px; white-space: nowrap; }
+/* 窄屏：品牌文字与入口链接分行，避免挤压标题 */
+@media (max-width: 640px) {
+  .brand { flex-wrap: wrap; row-gap: 6px; }
+}
 
 .logo {
   display: inline-flex;
@@ -1110,6 +1114,8 @@ table.compare td:first-child { color: var(--muted); white-space: nowrap; }
 .modal-body table.compare th, .modal-body table.compare td { padding: 7px 9px; line-height: 1.6; }
 .modal-body table.compare td:first-child { color: #a9bfd8; }
 .modal-body .table-scroll { max-height: 280px; }
+/* 编码类长表：随页面滚动直接铺开，避免在窄框里二次滚动 */
+.modal-body .table-full .table-scroll { max-height: none; }
 table.compare th:nth-child(2) { color: #7dd3fc; }
 table.compare th:nth-child(3) { color: #c4b5fd; }
 table.compare tbody tr:nth-child(odd) { background: rgba(56, 189, 248, 0.03); }

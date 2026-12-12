@@ -3531,7 +3531,7 @@ const CXS_MAP = [
 ];
 
 const CXS_STATES = [
-  ['L0 / PCIe', '链路训练完成，CXL.io 可访问', 'LTSSM 失败 → 重新训练'],
+  ['L0 / PCIe', 'LTSSM 建链完成（Detect → L0），CXL.io 可访问', 'LTSSM 失败 → 重新训练'],
   ['CXL.io 枚举', '读 DVSEC 与 CXL Link Capabilities，分配 BAR', '枚举失败 → 仅 PCIe 功能'],
   ['CXL 使能', '写 CXL Link Control，启用 cache / mem，协商 Flit 模式', '任一侧不支持 → 退回 PCIe'],
   ['CXS 信用', '初始化 CXS credits、协议流与最大包长', '信用不足 → 停流等待'],
@@ -3547,15 +3547,24 @@ const CXS_CAPS = [
 ];
 
 function cxsBox(x, y, w, h, title, sub, color, key) {
-  return `<g class="arch-link" data-arch="${key}" role="button" tabindex="0" aria-label="${title}">
+  const attrs = key
+    ? ` class="arch-link" data-arch="${key}" role="button" tabindex="0" aria-label="${title}"`
+    : '';
+  return `<g${attrs}>
     <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="7" fill="#0c1729" stroke="${color}"/>
     <text class="blk-title" x="${x + w / 2}" y="${y + Math.round(h * 0.4)}" text-anchor="middle">${title}</text>
     <text class="blk-expr" x="${x + w / 2}" y="${y + Math.round(h * 0.64)}" text-anchor="middle" style="fill:${color}">${sub}</text>
   </g>`;
 }
 
-function cxsArch() {
-  return `<svg class="model-svg" viewBox="0 0 720 430" xmlns="http://www.w3.org/2000/svg">
+/** PHY 的 lane 按 4 lane 一组绑定到 x4 PMA macro：x16 = 4 个、x8 = 2 个、x4 = 1 个。 */
+function pmaMacroCount(width) {
+  return Math.max(1, Math.ceil(width / 4));
+}
+
+function cxsArch(width = 16) {
+  const phySub = `x${width} · ${pmaMacroCount(width)} × x4 PMA`;
+  return `<svg class="model-svg" viewBox="0 0 720 452" xmlns="http://www.w3.org/2000/svg">
     <rect x="8" y="30" width="292" height="320" rx="14" fill="rgba(56,189,248,0.05)" stroke="#2b4162" stroke-dasharray="7 5"/>
     <text class="arch-note" x="18" y="46">SoC A · CXL Host</text>
     <rect x="420" y="30" width="292" height="320" rx="14" fill="rgba(167,139,250,0.05)" stroke="#2b4162" stroke-dasharray="7 5"/>
@@ -3567,6 +3576,7 @@ function cxsArch() {
     ${cxsBox(84, 170, 58, 42, 'SN-F', '内存节点', '#34d399', 'cxs-snf')}
     ${cxsBox(20, 232, 110, 44, 'CXS', '信用 / 多流', '#fbbf24', 'cxs-cxs')}
     ${cxsBox(142, 232, 146, 44, 'CXL Controller', 'cache / mem / io', '#a78bfa', 'cxs-ctrl')}
+    ${cxsBox(142, 292, 146, 36, 'PCIe / CXL PHY', phySub, '#22d3ee', 'cxs-phy')}
     ${cxsBox(20, 292, 100, 36, 'DDR', '本地内存', '#94a3b8', 'cxs-ddr')}
 
     ${cxsBox(578, 58, 120, 42, 'CPU / RN-F', 'CHI 请求节点', '#a78bfa', 'cxs-rnf')}
@@ -3574,32 +3584,42 @@ function cxsArch() {
     ${cxsBox(578, 170, 58, 42, 'HN-F', 'Home Node', '#34d399', 'cxs-hnf')}
     ${cxsBox(642, 170, 58, 42, 'SN-F', '内存节点', '#34d399', 'cxs-snf')}
     ${cxsBox(432, 232, 146, 44, 'CXL Controller', 'cache / mem / io', '#a78bfa', 'cxs-ctrl')}
-    ${cxsBox(588, 232, 110, 44, 'CXS', '信用 / 多流', '#fbbf24', 'cxs-cxs')}
+    ${cxsBox(432, 292, 146, 36, 'PCIe / CXL PHY', phySub, '#22d3ee', 'cxs-phy')}
     ${cxsBox(600, 292, 100, 36, 'DDR', '本地内存', '#94a3b8', 'cxs-ddr')}
+    ${cxsBox(588, 232, 110, 44, 'CXS', '信用 / 多流', '#fbbf24', 'cxs-cxs')}
 
     <line x1="80" y1="100" x2="80" y2="110" stroke="#38bdf8" stroke-width="1.2"/>
     <line x1="80" y1="156" x2="80" y2="166" stroke="#38bdf8" stroke-width="1.2"/>
     <line x1="54" y1="212" x2="54" y2="228" stroke="#34d399" stroke-width="1.2"/>
     <line x1="102" y1="212" x2="102" y2="228" stroke="#34d399" stroke-width="1.2"/>
     <line x1="130" y1="254" x2="138" y2="254" stroke="#fbbf24" stroke-width="1.3"/>
-    <line x1="288" y1="254" x2="428" y2="254" stroke="#22d3ee" stroke-width="1.4"/>
-    <polygon points="292,254 300,250 300,258" fill="#22d3ee"/>
-    <polygon points="424,254 416,250 416,258" fill="#22d3ee"/>
-    <line x1="432" y1="254" x2="584" y2="254" stroke="#fbbf24" stroke-width="1.3"/>
     <line x1="640" y1="100" x2="640" y2="110" stroke="#a78bfa" stroke-width="1.2"/>
     <line x1="640" y1="156" x2="640" y2="166" stroke="#a78bfa" stroke-width="1.2"/>
     <line x1="614" y1="212" x2="614" y2="228" stroke="#34d399" stroke-width="1.2"/>
     <line x1="662" y1="212" x2="662" y2="228" stroke="#34d399" stroke-width="1.2"/>
+    <line x1="584" y1="254" x2="592" y2="254" stroke="#fbbf24" stroke-width="1.3"/>
 
-    <text class="arch-label" x="358" y="246" text-anchor="middle" style="fill:#22d3ee">CXL.cache / mem</text>
-    <text class="arch-label" x="358" y="268" text-anchor="middle" style="fill:#94a3b8">CXL.io（枚举 / 配置）</text>
-    <line x1="288" y1="274" x2="428" y2="274" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 4"/>
-    <polygon points="292,274 300,270 300,278" fill="#94a3b8"/>
-    <polygon points="424,274 416,270 416,278" fill="#94a3b8"/>
+    <line x1="200" y1="276" x2="200" y2="292" stroke="#22d3ee" stroke-width="1.2"/>
+    <line x1="240" y1="276" x2="240" y2="292" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <line x1="470" y1="276" x2="470" y2="292" stroke="#22d3ee" stroke-width="1.2"/>
+    <line x1="510" y1="276" x2="510" y2="292" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
 
-    <text class="arch-note" x="10" y="372">CHI 请求在 SoC 内由 HN-F 统一排序；CXS 只负责把 CXL 包可靠地送进控制器，不改变 CHI 的一致性语义。</text>
-    <text class="arch-note" x="10" y="390">CXL.io 只用于枚举与配置；数据面走 CXL.cache（设备缓存主机内存）与 CXL.mem（访问对端内存）。</text>
-    <text class="arch-note" x="10" y="408">直连拓扑不需要 CXL Switch；扩展到多主机 / 多设备时再引入 CXL 3.x Fabric 与 PBR 交换。</text>
+    <g class="arch-link" data-arch="cxs-link" role="button" tabindex="0" aria-label="芯片间 PHY 链路">
+      <rect x="288" y="292" width="144" height="40" fill="transparent"/>
+      <line x1="288" y1="302" x2="432" y2="302" stroke="#22d3ee" stroke-width="1.4"/>
+      <polygon points="292,302 300,298 300,306" fill="#22d3ee"/>
+      <polygon points="428,302 420,298 420,306" fill="#22d3ee"/>
+      <line x1="288" y1="322" x2="432" y2="322" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 4"/>
+      <polygon points="292,322 300,318 300,326" fill="#94a3b8"/>
+      <polygon points="428,322 420,318 420,326" fill="#94a3b8"/>
+    </g>
+    <text class="arch-label" x="360" y="294" text-anchor="middle" style="fill:#22d3ee">CXL.cache / mem</text>
+    <text class="arch-label" x="360" y="340" text-anchor="middle" style="fill:#94a3b8">CXL.io（配置）</text>
+
+    <text class="arch-note" x="10" y="376">建链顺序：REF CLK 与 PLL 锁定 → LTSSM Detect / Polling / Configuration 协商宽度与速率 → L0，之后才做 CXL.io 枚举与 CXL 使能。</text>
+    <text class="arch-note" x="10" y="394">物理层是 x${width} 差分对（每 lane TX / RX 各一对，共 ${width * 2} 对），TX 侧串 AC 耦合电容隔直；长走线或跨板时可插 Retimer 重建信号，代价是多一跳延迟。</text>
+    <text class="arch-note" x="10" y="412">CHI 请求在 SoC 内由 HN-F 统一排序；CXS 只负责把 CXL 包可靠地送进控制器，不改变 CHI 的一致性语义。</text>
+    <text class="arch-note" x="10" y="430">CXL.io 只用于枚举与配置；数据面走 CXL.cache（设备缓存主机内存）与 CXL.mem（访问对端内存）；直连拓扑不需要 CXL Switch。</text>
   </svg>`;
 }
 
@@ -3630,6 +3650,59 @@ function cxsFlowSvg() {
     <text class="arch-note" x="10" y="270">CXL.cache 场景会额外出现 SNP（HN-F → 设备）与 RSP；数据仍走 DAT 通道。</text>
   </svg>`;
 }
+
+/** PHY 侧建链六步：上电 → 参考时钟 / PLL → Detect → Polling → Configuration → L0。 */
+const CXS_PHY_STAGES = [
+  ['上电复位', 'PERST# 释放', '#38bdf8', ''],
+  ['REF CLK / PLL', '100 MHz · 锁定', '#38bdf8', 'cxs-phy'],
+  ['Detect', 'RX 检测终端', '#38bdf8', 'cxs-ltssm'],
+  ['Polling', 'TS1 / TS2', '#fbbf24', 'cxs-ltssm'],
+  ['Configuration', '宽度 / 速率 / EQ', '#fbbf24', 'cxs-ltssm'],
+  ['L0', '链路可用', '#34d399', 'cxs-ltssm'],
+];
+
+function cxsPhyLinkSvg() {
+  const w = 108;
+  const gap = 10;
+  const y = 44;
+  const h = 54;
+  let x = 10;
+  const boxes = CXS_PHY_STAGES.map(([t, d, c, key], i) => {
+    let out = cxsBox(x, y, w, h, t, d, c, key);
+    if (i < CXS_PHY_STAGES.length - 1) {
+      out += `<line x1="${x + w}" y1="${y + h / 2}" x2="${x + w + gap - 6}" y2="${y + h / 2}" stroke="#22d3ee" stroke-width="1.3"/>
+        <polygon points="${x + w + gap},${y + h / 2} ${x + w + gap - 8},${y + h / 2 - 4} ${x + w + gap - 8},${y + h / 2 + 4}" fill="#22d3ee"/>`;
+    }
+    x += w + gap;
+    return out;
+  }).join('');
+  return `<svg class="model-svg" viewBox="0 0 720 172" xmlns="http://www.w3.org/2000/svg">
+    ${boxes}
+    <text class="arch-note" x="10" y="122">Detect：接收端检测到对端终端；Polling：交换 TS1 / TS2，完成 bit lock、symbol lock 与 lane 极性纠正。</text>
+    <text class="arch-note" x="10" y="140">Configuration：协商 link number、lane 数与速率并训练 EQ；部分 lane 失败则降宽（×16 → ×8 / ×4）后重训。</text>
+    <text class="arch-note" x="10" y="158">L0 只代表 PHY 链路可用；CXL 还要 CXL.io 枚举 → 写 CXL Link Control → CXS 信用 → RUN（见下方启动状态机）。</text>
+  </svg>`;
+}
+
+const CXS_LINK_STEPS = [
+  ['1', '释放 PERST#，PHY 退出复位', '参考时钟与电源必须先稳定'],
+  ['2', 'REF CLK 稳定，PLL 锁定', 'PLL 未锁 → 不进入 Detect'],
+  ['3', 'Detect：RX 检测对端终端（电气空闲退出）', '对端未上电 / 未就绪则停在 Detect'],
+  ['4', 'Polling：交换 TS1 / TS2，完成 bit / symbol lock 与 lane 极性纠正', '速率过高 → 降低速率重试'],
+  ['5', 'Configuration：协商 link number、lane 数、速率，训练 TX / RX EQ', '部分 lane 失败 → 降宽 ×16 → ×8 / ×4'],
+  ['6', 'L0：PCIe 链路可收发 TLP', '进入 CXL 层协商，不再停留在 PCIe 功能'],
+  ['7', 'CXL.io 枚举 → 写 CXL Link Control → CXS 信用 → RUN', '任一侧不支持 → 退回 PCIe 功能'],
+];
+
+const CXS_PHY_ROLES = [
+  ['PCS', '编码 / 解码（128b/130b 或 Flit 的 FEC / CRC）、加扰、通道对齐', '把 CXS 送来的包变成 lane 上的符号与 Flit'],
+  ['PMA', 'lane 按 4 lane 一组绑定：x16 = 4 个、x8 = 2 个、x4 = 1 个 x4 macro；每 lane SerDes、CDR、TX FFE / RX CTLE + DFE', '决定可用的 lane 数与单 lane 速率'],
+  ['PLL / REF CLK', '共享 100 MHz（CC）或独立源（SRS）；per-lane RPLL', '参考时钟不稳 → PLL 不锁 → LTSSM 停在上电态'],
+  ['AC 耦合', 'TX 侧串接电容隔直，两侧共模与供电域独立', '芯片间电压域不同也能互连'],
+  ['Retimer', '可选，重建信号但不终止 LTSSM', '长走线 / 跨板时使用，多一跳延迟'],
+  ['LTSSM', 'Detect → Polling → Configuration → L0 → Recovery', '宽度、速率、EQ 协商与错误恢复'],
+  ['弹性缓冲', 'SKP 有序集插入 / 删除，吸收跨时钟域漂移', 'CC / SRS 的 ppm 差异在此被吸收'],
+];
 
 function cxsStatesSvg() {
   const boxes = [
@@ -3671,8 +3744,8 @@ export function cxsModel(ctx = {}) {
       Gen${gen} ×${width} · CHI → CXS → CXL.cache / mem · 点方块查看细节
     </div>
 
-    ${sect('参考架构', '两个 SoC 各带 CMN 网格与 HN-F / SN-F；CXS 把 CHI 侧请求送进 CXL 控制器，经 CXL.cache / mem 跨芯片传输')}
-    ${cxsArch()}
+    ${sect('参考架构', '两个 SoC 各带 CMN 网格与 HN-F / SN-F；CXS 把 CHI 侧请求送进 CXL 控制器，控制器再经 x16 SerDes PHY 跨芯片传输')}
+    ${cxsArch(width)}
 
     ${sect('技术背景', 'CXS 是 AMBA 的流式接口，不定义一致性；一致性仍由 CHI 与 HN-F 决定')}
     ${stateTable(['主题', '说明'], CXS_BG)}
@@ -3692,6 +3765,20 @@ export function cxsModel(ctx = {}) {
     <p class="hint">远程缓存场景使用 CXL.cache：设备侧 RN-F 的请求由 DCOH 代理，HN-F 通过 SNP 通道 snoop 本地 cache；
       命中时由 cache 直接提供数据，未命中才访问 DDR。写回与失效使用 MakeUnique / WriteBack。</p>
 
+    ${sect('链路构建（PHY / LTSSM）', `控制器之下是 x${width} SerDes PHY（${pmaMacroCount(width)} 个 x4 PMA macro）：REF CLK 与 PLL 锁定后，LTSSM 经 Detect / Polling / Configuration 建链到 L0`)}
+    ${demo(cxsPhyLinkSvg(), '物理层建链六步：上电 → 参考时钟 / PLL → Detect → Polling → Configuration → L0，之后才轮到 CXL.io 枚举与 CXL 使能。', [
+    '<i class="sw blue"></i>上电与时钟：PERST# 释放后 PHY 退出复位，REF CLK 稳定且 PLL 锁定才会进入 Detect。',
+    '<i class="sw amber"></i>训练：Polling 交换 TS1 / TS2 完成 bit / symbol lock 与极性纠正；Configuration 协商 link number、lane 数、速率并训练 EQ。',
+    '<i class="sw green"></i>L0：链路可以传 TLP，但对 CXL 而言只是「PCIe 链路已就绪」，cache / mem 还没开。',
+    '降级：宽度或速率协商失败时 LTSSM 会降宽 / 降速重训；仍失败则停在 Detect，软件侧表现为链路不上。',
+  ])}
+    ${stateTable(['阶段', '动作', '失败 / 降级'], CXS_LINK_STEPS)}
+    <p class="hint">链路能否起来取决于电气前提：参考时钟必须存在且稳定（CC / SRS 都可，但要两侧一致）、AC 耦合电容与端接正确、
+      均衡能覆盖通道损耗。芯片间长走线加 Retimer 可以让 LTSSM 透明地拿到可用信号，但会多一跳延迟，且 Retimer 本身不参与 CXL 层协商。</p>
+
+    ${sect('PHY 子模块', '建链过程由 PCS / PMA / PLL / LTSSM 分工完成，任何一环异常都表现为「链路不上」')}
+    ${stateTable(['子模块', '职责', '对 CXS / CXL 的影响'], CXS_PHY_ROLES)}
+
     ${sect('启动状态机', 'PCIe 链路先起来，CXL.io 完成枚举，再启用 cache / mem，最后初始化 CXS 信用')}
     ${cxsStatesSvg()}
     ${stateTable(['状态', '动作', '失败处理'], CXS_STATES)}
@@ -3699,18 +3786,690 @@ export function cxsModel(ctx = {}) {
     ${sect('能力与配置', '枚举阶段读取 CXL DVSEC；CXS 侧配置流数与信用')}
     ${stateTable(['能力 / 寄存器', '关键内容'], CXS_CAPS)}
 
-    ${sect('延迟与带宽', '芯片间一致性链路的延迟由 CHI、CXS、CXL 串行化与链路传输共同组成')}
+    ${sect('延迟与带宽', '芯片间一致性链路的延迟由 CHI、CXS、PHY 串行化与链路传输共同组成')}
     ${formula([
-    'T_total = T_CHI + T_CXS + T_CXL_ser + T_link + T_CXL_deser + T_CXS + T_mem',
+    'T_total = T_CHI + T_CXS + T_PHY_tx + T_link + T_PHY_rx + T_CXS + T_mem',
+    'T_PHY_tx + T_PHY_rx = 串行化 + CDR 相位 + 弹性缓冲 +（可选 Retimer 一跳）',
     '有效带宽 = 原始带宽 × Flit 效率 ×（1 − 协议与信用开销）',
     `当前链路 Gen${gen} ×${width}：Gen5 ×16 原始约 64 GB/s 单向；扣除 Flit / 协议开销后通常约 55–60 GB/s`,
     'CXL.io 只在枚举 / 配置时使用；数据面走 cache / mem，不能把 CXL.io 带宽当数据带宽',
-  ], 'CXS 的宽接口与包合并能减少小包传输次数；但跨芯片一致性仍受 HN-F 排队、snoop 命中率与远端 DDR 延迟支配。')}
+  ], 'CXS 的宽接口与包合并能减少小包传输次数；但跨芯片一致性仍受 HN-F 排队、snoop 命中率与远端 DDR 延迟支配。PHY 侧每跳串行化 / 反串行化与弹性缓冲是固定的链路开销，Retimer 会再叠加一跳。')}
 
     ${sect('与场景的对应')}
-    <p class="model-assume">本模拟器没有实现 CXS、CXL.cache / mem 或 CMN 一致性协议，也不重放芯片间事务；模型只解释架构与流程。
+    <p class="model-assume">本模拟器没有实现 CXS、CXL.cache / mem 或 CMN 一致性协议，也不重放芯片间事务，也不模拟 PHY 的 LTSSM 建链；模型只解释架构、建链顺序与流程。
       CXS 是 AMBA 规范，CXL 侧参考 CXL 3.2 的 CXL.io / cache / mem 分层；具体 SoC 的 HN-F 数量、Snoop Filter 容量、
-      HDM Decoder 与 interleave 方式属于实现细节，不在本模型展开。</p>`;
+      HDM Decoder 与 interleave 方式、PHY 的 lane 映射与 Retimer 数量属于实现细节，不在本模型展开。</p>`;
+}
+
+/* ---------- Neoverse N2 多芯片：CML 跨片一致性 ---------- */
+
+const N2MC_BG = [
+  ['方案定位', 'Neoverse N2 经 CMN-700 的 multi-chip 模式，把两颗 die 的 mesh 连成一个逻辑 mesh，对外呈现单一 SMP 域'],
+  ['互连', 'CML（Coherent Mesh Link）：die-to-die 双向链路，承载 CHI 的 REQ / SNP / RSP / DAT 四类通道'],
+  ['地址空间', '统一物理地址 + 统一节点编号；chip ID 编码在 NodeID 里，mesh 按 NodeID 跨片路由'],
+  ['Home', '地址交织后每个地址只归属一个 HN-F（SLC 也可充当 Home）；排序与 snoop 都由该 Home 负责'],
+  ['Snoop', 'Snoop Filter 随 Home 存放；远端副本记为 remote，snoop 经 CML 送到对端 mesh'],
+  ['DVM', 'TLB / ASID 的维护操作跨片广播，保证两颗 chip 看到同一份页表'],
+  ['分区模式', '不启用 multi-chip 时两颗 chip 只能做非一致分区，一致性靠软件消息传递与显式 flush'],
+];
+
+const N2MC_COH = [
+  ['单一 Home', '地址交织后每一行只属于一个 HN-F，可能在另一颗 chip 上', '同一地址的读、写、snoop、写回都被同一个 Home 串行化，不存在双 Home 分裂'],
+  ['目录 / Snoop Filter', '记录该行是否被缓存、副本在哪个 NodeID（含远端 chip）', 'snoop 可以定向发送而不是广播，跨片流量与延迟可控'],
+  ['跨片 snoop', 'Snp 经 CML 到对端 mesh，由对端 RN-F 回 SnpResp；命中时 DCT 直接回数据', 'cache 行状态迁移与本地 SMP 完全一致'],
+  ['CHI 排序规则', 'REQ / SNP / RSP / DAT 通道与 PoC / PoS 语义不因跨片改变', '两颗 chip 共用同一套协议规则，不需要额外的软件屏障'],
+  ['写回与失效', 'WriteBack / MakeUnique 同样跨片走该地址的 Home', '任何时候最多只有一份 Modified 副本'],
+  ['DVM', 'TLB 失效、ASID 变更等维护操作跨片广播并等待响应', '页表与地址空间视图在两颗 chip 上一致'],
+  ['原子操作', 'far atomic 在 Home 侧执行', '跨片原子仍是单点串行化，不是近似实现'],
+];
+
+const N2MC_CMP = [
+  ['CMN-700 multi-chip（CML）', 'mesh / die-to-die', '共享统一 Home 表与 Snoop Filter，跨片 snoop 是常规硬件路径', '多 die 组成一颗大 SoC，单一 SMP'],
+  ['CXL.cache（CCG）', 'IO / 设备侧', 'Home 在主机侧，设备侧由 DCOH 代理一致性，snoop 走 CXL.cache', 'CPU + 加速器 / 松耦合 CPU'],
+  ['CXL.mem', 'IO / 内存扩展', '只访问主机内存，设备侧不做 cache 一致性', '内存扩展 / 池化'],
+  ['非一致分区', '软件', '无硬件一致性，靠消息传递与显式 flush', '成本敏感、无 SMP 需求'],
+];
+
+const N2MC_LIMITS = [
+  ['配置一致', '两侧必须同一 multi-chip 配置：地址映射、NodeID 规则、CHI 版本一致', '不一致会出现路由错误或 snoop 无法回送'],
+  ['链路训练', 'CML 上电顺序与训练由 CMN 配置完成，失败则只能分区运行', '链路不通就等于没有跨片 snoop'],
+  ['延迟', '跨片访问比本地多一跳 CML 与对端 mesh，通常 2–3 倍本地延迟', '远端命中仍比访问 DDR 快，但要计入一致性延迟'],
+  ['带宽', '跨片流量受 CML 带宽限制，交织比例决定跨片请求占比', '交织越细带宽越均衡，跨片比例也越高'],
+  ['故障域', 'CML 断链后 SMP 无法维持，只能回退分区', '需要固件决策与上层迁移，不能热插拔维持 SMP'],
+  ['时钟 / 功耗', '两颗 chip 可各自 DVFS，跨片请求要跨时钟域', '异步桥与弹性缓冲增加延迟'],
+];
+
+/** CML 物理链路的构成：协议层 / 链路层 / D2D PHY / 封装 / 时钟 / 复位。 */
+const N2MC_LINK_LAYERS = [
+  ['CML 协议层（CMN-700 内）', 'CHI 事务打包、credit 流控、重传与顺序保证', '决定跨片 snoop 与响应不丢、不乱序'],
+  ['链路层', 'flit 封装、CRC 校验、重传缓冲', '误码可恢复，但重传会拉长延迟'],
+  ['Die-to-Die PHY', '并行或 SerDes、CDR、lane de-skew、TX / RX 均衡', '决定单链路速率、可达距离与误码率'],
+  ['封装与走线', '2.5D 中介层 / 有机基板 / 线缆', '距离越长损耗越大，可能需要 Retimer'],
+  ['参考时钟', '共源或两侧独立；弹性缓冲吸收 ppm 差', '时钟不一致会让弹性缓冲溢出、丢 flit'],
+  ['复位与电源', '两侧上电与复位释放顺序', '时序不对会导致训练反复失败'],
+];
+
+const N2MC_LINK_STEPS = [
+  ['1', '两侧上电、按平台时序释放复位', '电源 / 复位不齐 → 训练反复失败'],
+  ['2', '参考时钟稳定，D2D PLL 锁定', 'PLL 未锁 → PHY 训练不启动'],
+  ['3', 'PHY 训练：lane 对齐 / de-skew、bit lock、均衡收敛', '眼图不达标 → 降速或减少 lane'],
+  ['4', '链路层握手：flit 大小、CRC、重传缓冲初始化', '参数不匹配 → 链路保持 down'],
+  ['5', 'CML 握手：协议版本、通道数、credit、NodeID 表', 'credit 不足 → 跨片流量被反压'],
+  ['6', '一致性域合并：启用地址映射与远端 Home 描述', '未合并 → 对端地址不可见（等同分区）'],
+  ['7', '跨片 snoop 与数据通路可用，SMP 生效', '任一步失败 → 固件决定是否回退分区'],
+];
+
+const N2MC_LINK_TIPS = [
+  ['为什么 CML 在训练完成前必须 down', '跨片 snoop 一旦发出而链路尚未就绪，snoop 会超时，Home 侧的行会长时间处于过渡态，表现为「偶发挂死」而不是明确报错。'],
+  ['封装决定 PHY 形态', '2.5D 中介层走线短、可用并行接口且延迟低；有机基板 / 线缆距离长，通常用 SerDes 并可能需要 Retimer。'],
+  ['时钟与延迟确定性', '两颗 chip 可各自 DVFS，但跨片 snoop 的延迟必须可控；弹性缓冲与异步桥吸收了 ppm 差，也带来了额外延迟。'],
+  ['链路带宽与交织的关系', '地址交织比例越高，跨片请求占比越高；CML 带宽不足时会先反压 Home，再反压到 RN-F。'],
+];
+
+function n2mcLinkSvg() {
+  const stages = [
+    ['上电 / 复位', '两侧时序对齐', '#38bdf8', ''],
+    ['参考时钟 / PLL', 'D2D PLL 锁定', '#38bdf8', 'n2mc-d2d'],
+    ['PHY 训练', 'lane 对齐 · 均衡', '#38bdf8', 'n2mc-d2d'],
+    ['CML 握手', '版本 / credit', '#fbbf24', 'n2mc-cml'],
+    ['一致性域合并', '地址映射启用', '#fbbf24', 'n2mc-mesh'],
+    ['跨片 snoop', 'SMP 可用', '#34d399', 'n2mc-hnf'],
+  ];
+  const w = 108;
+  const gap = 10;
+  const y = 48;
+  const h = 56;
+  let x = 10;
+  const boxes = stages.map(([t, d, c, key], i) => {
+    let out = modelBox(x, y, w, h, t, d, c, key);
+    if (i < stages.length - 1) {
+      out += `<line x1="${x + w}" y1="${y + h / 2}" x2="${x + w + gap - 6}" y2="${y + h / 2}" stroke="#22d3ee" stroke-width="1.3"/>
+        <polygon points="${x + w + gap},${y + h / 2} ${x + w + gap - 8},${y + h / 2 - 4} ${x + w + gap - 8},${y + h / 2 + 4}" fill="#22d3ee"/>`;
+    }
+    x += w + gap;
+    return out;
+  }).join('');
+  return `<svg class="model-svg" viewBox="0 0 720 176" xmlns="http://www.w3.org/2000/svg">
+    ${boxes}
+    <text class="arch-note" x="10" y="126">物理层由 Die-to-Die PHY 提供：封装内 2.5D 中介层走线短、可用并行接口；有机基板或线缆距离长，通常用 SerDes 并可选 Retimer。</text>
+    <text class="arch-note" x="10" y="144">顺序不能反：PLL 未锁 → PHY 训练不启动；PHY 未对齐 → CML 握手无意义；握手未完 → 一致性域不能合并，此时只能本地访问。</text>
+    <text class="arch-note" x="10" y="162">CML 握手交换通道数、credit 与 NodeID 表；任一项不匹配，跨片 snoop 会路由到错误 chip 或直接超时。</text>
+  </svg>`;
+}
+
+function modelBox(x, y, w, h, title, sub, color, key) {
+  const attrs = key
+    ? ` class="arch-link" data-arch="${key}" role="button" tabindex="0" aria-label="${title}"`
+    : '';
+  return `<g${attrs}>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="7" fill="#0c1729" stroke="${color}"/>
+    <text class="blk-title" x="${x + w / 2}" y="${y + Math.round(h * 0.4)}" text-anchor="middle">${title}</text>
+    <text class="blk-expr" x="${x + w / 2}" y="${y + Math.round(h * 0.64)}" text-anchor="middle" style="fill:${color}">${sub}</text>
+  </g>`;
+}
+
+/** 单颗 chip 的内部结构；dir=1 表示 chip A（CML 在右侧），dir=-1 表示 chip B（CML 在左侧）。 */
+function n2mcChip(dir, label, tone) {
+  const left = dir === 1 ? 8 : 408;
+  const mirror = dir === -1;
+  const x0 = mirror ? 420 : 20;
+  const x1 = mirror ? 565 : 165;
+  const hnX = mirror ? 620 : 20;
+  const snX = mirror ? 532 : 108;
+  const cmlX = mirror ? 420 : 196;
+  const cmlW = 104;
+  return `
+    <rect x="${left}" y="30" width="304" height="180" rx="12" fill="${tone}" stroke="#2b4162" stroke-dasharray="7 5"/>
+    <text class="arch-note" x="${left + 10}" y="46">${label}</text>
+    ${modelBox(x0, 54, 135, 40, 'N2 Cluster 0', 'RN-F · SVE2', '#38bdf8', 'n2mc-rnf')}
+    ${modelBox(x1, 54, 135, 40, 'N2 Cluster 1', 'RN-F', '#38bdf8', 'n2mc-rnf')}
+    ${modelBox(mirror ? 420 : 20, 108, 280, 42, 'CMN-700 Mesh', 'CHI · DVM · 路由', '#22d3ee', 'n2mc-mesh')}
+    ${modelBox(hnX, 164, 80, 38, 'HN-F + SLC', 'Home · Snoop', '#34d399', 'n2mc-hnf')}
+    ${modelBox(snX, 164, 80, 38, 'SN-F / DDR', '本地内存', '#94a3b8', 'n2mc-snf')}
+    ${modelBox(cmlX, 164, cmlW, 38, 'CML Port', 'die-to-die', '#fbbf24', 'n2mc-cml')}
+    <line x1="${x0 + 67}" y1="94" x2="${x0 + 67}" y2="108" stroke="#38bdf8" stroke-width="1.2"/>
+    <line x1="${x1 + 67}" y1="94" x2="${x1 + 67}" y2="108" stroke="#38bdf8" stroke-width="1.2"/>
+    <line x1="${hnX + 40}" y1="150" x2="${hnX + 40}" y2="164" stroke="#34d399" stroke-width="1.2"/>
+    <line x1="${snX + 40}" y1="150" x2="${snX + 40}" y2="164" stroke="#94a3b8" stroke-width="1.2"/>
+    <line x1="${cmlX + cmlW / 2}" y1="150" x2="${cmlX + cmlW / 2}" y2="164" stroke="#fbbf24" stroke-width="1.2"/>`;
+}
+
+function n2mcArch() {
+  const linkY = 178;
+  return `<svg class="model-svg" viewBox="0 0 720 336" xmlns="http://www.w3.org/2000/svg">
+    <rect x="8" y="6" width="704" height="18" rx="6" fill="rgba(56,189,248,0.06)" stroke="#2b4162" stroke-dasharray="4 4"/>
+    <text class="arch-label" x="360" y="19" text-anchor="middle">统一物理地址空间 · 统一 NodeID（chip ID 参与路由）· 两个 mesh 组成一个逻辑 mesh</text>
+
+    ${n2mcChip(1, 'Chip A · N2（node 0）', 'rgba(56,189,248,0.05)')}
+    ${n2mcChip(-1, 'Chip B · N2（node 1）', 'rgba(167,139,250,0.05)')}
+
+    <g class="arch-link" data-arch="n2mc-cml" role="button" tabindex="0" aria-label="CML 跨片链路">
+      <rect x="300" y="164" width="120" height="38" fill="transparent"/>
+      <line x1="300" y1="${linkY - 5}" x2="420" y2="${linkY - 5}" stroke="#fbbf24" stroke-width="1.4"/>
+      <polygon points="416,${linkY - 5} 408,${linkY - 9} 408,${linkY - 1}" fill="#fbbf24"/>
+      <line x1="300" y1="${linkY + 7}" x2="420" y2="${linkY + 7}" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="5 4"/>
+      <polygon points="304,${linkY + 7} 312,${linkY + 3} 312,${linkY + 11}" fill="#fbbf24"/>
+    </g>
+    <text class="arch-label" x="360" y="160" text-anchor="middle" style="fill:#fbbf24">REQ / RSP</text>
+    <text class="arch-label" x="360" y="216" text-anchor="middle" style="fill:#fbbf24">SNP / DAT</text>
+
+    <text class="arch-note" x="10" y="236">一致性由「地址 → Home」决定：请求先到该地址的 HN-F，由它查 Snoop Filter 并决定是否跨片 snoop，再回数据给请求方。</text>
+    <text class="arch-note" x="10" y="254">跨片 snoop 与数据回送都走 CML；因此 CML 不只是数据传输通道，也是 cache 行状态迁移的一部分。</text>
+    <text class="arch-note" x="10" y="272">两颗 chip 各可独立 DVFS，但必须共享同一物理地址映射与 NodeID 规则，否则 Home 会算错归属。</text>
+    <text class="arch-note" x="10" y="290">不启用 multi-chip 时只能做非一致分区：两颗 chip 各自一套地址空间，靠消息传递与显式 flush 同步。</text>
+  </svg>`;
+}
+
+function n2mcFlowSvg() {
+  const lanes = [86, 250, 420, 620];
+  const labels = ['Chip A · RN-F', 'Chip A · HN-F', 'CML 链路', 'Chip B · RN-F'];
+  const steps = [
+    [58, 0, 1, '#38bdf8', '① ReadShared（该行在 B 侧有副本）'],
+    [96, 1, 2, '#fbbf24', '② Snp 经 CML 送往对端 mesh'],
+    [134, 2, 3, '#fbbf24', '③ 对端 RN-F 收到 snoop'],
+    [172, 3, 2, '#34d399', '④ SnpResp + 数据（DCT，命中直接回）'],
+    [210, 2, 1, '#34d399', '⑤ 数据回 Home，更新 Snoop Filter'],
+    [248, 1, 0, '#38bdf8', '⑥ 数据交给请求方（双方均为 Shared）'],
+  ];
+  const mk = ([y, from, to, color, label]) => {
+    const dir = to > from ? 1 : -1;
+    const x1 = lanes[from];
+    const x2 = lanes[to];
+    return `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${color}" stroke-width="1.3"/>
+      <polygon points="${x2},${y} ${x2 - 7 * dir},${y - 3.5} ${x2 - 7 * dir},${y + 3.5}" fill="${color}"/>
+      <text class="arch-label" x="${(x1 + x2) / 2}" y="${y - 7}" text-anchor="middle" style="fill:${color}">${label}</text>`;
+  };
+  return `<svg class="model-svg" viewBox="0 0 720 290" xmlns="http://www.w3.org/2000/svg">
+    ${lanes.map((x, i) => `<line x1="${x}" y1="36" x2="${x}" y2="272" stroke="#22314c" stroke-dasharray="4 4"/>
+      <rect x="${x - 62}" y="16" width="124" height="20" rx="6" fill="#0c1729" stroke="#2b4162"/>
+      <text class="blk-title" x="${x}" y="30" text-anchor="middle" style="font-size:10px">${labels[i]}</text>`).join('')}
+    ${steps.map(mk).join('')}
+    <text class="arch-note" x="10" y="284">未命中时 Home 直接让本地 SN-F 访问 DDR，不产生跨片 snoop；跨片只在「对端有副本」时发生。</text>
+  </svg>`;
+}
+
+/** Neoverse N2 多芯片模型：两颗 CPU chip 经 CML 组成单一一致性域。 */
+export function n2mcModel(ctx = {}) {
+  return `<div class="model-head">
+      <span class="model-badge">Neoverse N2 · 多芯片一致性（CML）</span>
+      2 × chiplet · CMN-700 mesh 经 CML 组成单一 SMP 域 · 点方块查看一致性细节
+    </div>
+
+    ${sect('参考架构', '两颗 N2 chip 各带 CMN-700 mesh、HN-F + SLC 与本地 DDR；CML 把两个 mesh 连成一个逻辑 mesh')}
+    ${n2mcArch()}
+
+    ${sect('物理链路构建', 'CML 之上是链路层的 flit / credit，之下是 Die-to-Die PHY；两者都训练完成后，一致性域才能真正合并')}
+    ${demo(n2mcLinkSvg(), 'CML 建链六步：上电复位 → 参考时钟 / D2D PLL → PHY 训练 → CML 握手 → 一致性域合并 → 跨片 snoop 可用。', [
+    '<i class="sw blue"></i>①–③ 电气就绪：两侧复位释放、参考时钟稳定、D2D PLL 锁定后才能开始 lane 对齐与均衡训练。',
+    '<i class="sw amber"></i>④–⑤ 协议就绪：链路层协商 flit / CRC / 重传缓冲，CML 协商版本、通道数、credit 与 NodeID 表。',
+    '<i class="sw green"></i>⑥ 一致性就绪：启用地址映射与远端 Home 描述后，跨片 snoop 才合法，SMP 此时才成立。',
+    '训练未完成时 CML 端口必须保持 down：提前发 snoop 会超时，Home 侧行卡在过渡态，表现为偶发挂死。',
+  ])}
+    ${stateTable(['链路层次', '内容', '对跨片一致性的影响'], N2MC_LINK_LAYERS)}
+    ${stateTable(['步骤', '动作', '失败 / 降级'], N2MC_LINK_STEPS)}
+    <p class="hint">CML 的物理层不是 CMN-700 的一部分：CMN-700 提供 CML 端口与协议，实际 PHY 由封装形态决定（并行 D2D 或 SerDes）。
+      因此同一个 N2 多芯片设计，换成不同封装与 PHY，跨片延迟与可达带宽都会变化，而一致性语义不变。</p>
+
+    ${sect('建链要点', '四个容易踩坑的地方：链路提前 up、封装形态、时钟域、带宽与交织的匹配')}
+    ${stateTable(['要点', '说明'], N2MC_LINK_TIPS)}
+
+    ${sect('技术背景', 'multi-chip 不是把两台机器用网线连起来，而是把两颗 die 的 mesh 扩展成一个一致性域')}
+    ${stateTable(['主题', '说明'], N2MC_BG)}
+    <p class="hint">关键点：一致性并不依赖额外的一致性协议，而是把同一套 CHI 规则扩展过 CML。只要「每个地址只有一个 Home」成立，
+      跨片 snoop 就与本地 snoop 等价；这也解释了为什么两颗 chip 必须共享同一套地址映射与 NodeID 规则。</p>
+
+    ${sect('一致性如何保证', '七个机制叠在一起：单一 Home、目录式 Snoop Filter、跨片 snoop、CHI 排序、写回唯一性、DVM 与原子')}
+    ${stateTable(['机制', '做法', '保证点'], N2MC_COH)}
+
+    ${sect('一次跨片读', '读命中远端 cache：数据由对端 RN-F 经 CML 直接返回，不访问 DDR')}
+    ${demo(n2mcFlowSvg(), '跨片读的六步：请求先到 Home，Home 查目录后定向 snoop 对端，数据经 CML 回送并更新目录。', [
+    '<i class="sw blue"></i>①–② 请求进 Home：Chip A 的 RN-F 发 ReadShared，A 的 HN-F 是这行地址的 Home，查出副本在 Chip B。',
+    '<i class="sw amber"></i>③–④ 定向 snoop：Snp 经 CML 送到 Chip B，B 的 RN-F 回 SnpResp 并带数据（DCT），不需要读 DDR。',
+    '<i class="sw green"></i>⑤–⑥ 回数据：Home 更新 Snoop Filter（B 仍为 Shared），把数据交给请求方。',
+    '写回路径同理：MakeUnique 与 WriteBack 都先到 Home，保证任何时刻最多一份 Modified。',
+  ])}
+    <p class="hint">如果该行没有被任何 cache 持有，Home 直接让本地 SN-F 读 DDR，整条路径不跨片。跨片 snoop 只发生在「对端有副本」的情况，
+      这也是目录式 Snoop Filter 相对广播式 snoop 的价值：把跨片流量压到必要的那部分。</p>
+
+    ${sect('与其他跨片方案的区别', 'CML 是 mesh 级一致性；CXL 是 IO 级一致性，两者的 Home 位置与 snoop 路径不同')}
+    ${stateTable(['方案', '耦合层级', '一致性机制', '典型场景'], N2MC_CMP)}
+
+    ${sect('约束与代价', '多芯片 SMP 的收益是核数与容量，代价是跨片延迟、CML 带宽与故障域')}
+    ${stateTable(['约束', '内容', '后果'], N2MC_LIMITS)}
+
+    ${sect('延迟与带宽', '本地访问与跨片访问的差别集中在一跳 CML 与对端 mesh；CML 本身又由串行化 / 飞行时间 / 反串行化组成')}
+    ${formula([
+    'T_local = T_RN + T_mesh + T_HN + T_SN + T_DDR',
+    "T_remote = T_RN + T_mesh + T_HN + T_CML + T_mesh' + T_snp + T_CML + T_resp",
+    'T_CML = 串行化 + 飞行时间 / 走线 + 反串行化（+ Retimer 一跳）',
+    '跨片占比 = 交织比例（双 chip 默认各 1/2 地址区间）',
+    '有效带宽 = min(mesh_A, CML, mesh_B)',
+  ], '远端命中省掉了 DDR 访问，但仍有两跳 CML：多芯片方案的收益来自核数与容量，而不是把远端内存当本地内存用。交织粒度越细，带宽越均衡，跨片请求占比也越高；CML 带宽不足时先反压 Home，再反压到 RN-F。')}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有实现 CMN-700、CML 或 CHI，也不重放跨片事务，也不模拟 D2D PHY 的训练过程；模型只解释 multi-chip 的一致性机制、建链顺序与代价。
+      Neoverse N2 的 mesh 规模（每颗最多 128 核）、SLC 容量、CML 通道数、D2D PHY 形态（并行 / SerDes / Retimer）与交织粒度属于具体实现；
+      此处以「两颗 N2 chip」为例，与 PCIe 侧的 CXL / CXS 模型对照着看更容易区分 mesh 级一致性与 IO 级一致性。</p>`;
+}
+
+/* ---------- TPH：TLP 处理提示 ---------- */
+
+const TPH_MODES = [
+  ['ST 模式', '在 Memory Request 头部预留字段里携带 8 bit Steering Tag（ST[7:0]）', '不加前缀、兼容性好；但只适用于 Memory Request'],
+  ['Extended TPH（TPH Prefix）', '用 TPH TLP Prefix 携带 ST，可用于更多 TLP 类型，不依赖头部空闲字段', '需要接收方识别该前缀；不识别时按普通 TLP 处理'],
+];
+
+const TPH_REG = [
+  ['TPH Requester Capability（0017h）', '声明支持的 TPH 模式、ST 表项数（0 / 16 / 256）与 ST 表位置'],
+  ['TPH Requester Control', 'TPH Requester Enable：00 关闭、01 ST 模式、10 Extended 模式；切换前必须先关闭'],
+  ['ST 表', '每项 16 bit，低 8 bit 是 ST；位置可在 Capability 结构内或 MSI-X Table 区域'],
+  ['ST 与策略的映射', '由平台软件约定：缓存到 LLC、定向到某个 cache slice、直接到内存等；硬件只按表执行'],
+  ['兼容规则', '接收方必须能处理带 TPH 前缀的 TLP；不实现 TPH 时按普通 TLP 处理，不报错'],
+];
+
+const TPH_STEPS = [
+  ['1', '读 TPH Requester Capability，确认模式与 ST 表大小', '不支持 → 不使用 TPH'],
+  ['2', '按平台策略写 ST 表（或使用硬件默认表）', '表项未初始化 → ST 无效，按默认路径处理'],
+  ['3', '写 Control 使能 ST / Extended 模式', '模式与对端不匹配 → hint 被忽略'],
+  ['4', 'DMA 请求携带 ST（头部字段或 TPH 前缀）', 'ST 越界 → 接收方按自身策略忽略提示'],
+  ['5', '接收方按 ST 决定放置位置并完成写', '忽略 hint → 功能正常，只是没有收益'],
+];
+
+function tphFlowSvg() {
+  const boxes = [
+    ['EP · DMA 引擎', '带 ST 发请求', '#38bdf8', 'tph-ep'],
+    ['TPH Requester', 'ST 表 + Enable', '#38bdf8', 'tph-req'],
+    ['TLP（ST / Prefix）', '提示随包走', '#22d3ee', 'tph-tlp'],
+    ['RC / Home', '按 ST 选落点', '#a78bfa', 'tph-rc'],
+    ['LLC slice / DRAM', '命中或直达内存', '#34d399', 'tph-target'],
+  ];
+  const w = 130;
+  const gap = 12;
+  const y = 44;
+  const h = 54;
+  let x = 10;
+  const parts = boxes.map(([t, d, c, key], i) => {
+    let out = modelBox(x, y, w, h, t, d, c, key);
+    if (i < boxes.length - 1) {
+      out += `<line x1="${x + w}" y1="${y + h / 2}" x2="${x + w + gap - 6}" y2="${y + h / 2}" stroke="#22d3ee" stroke-width="1.3"/>
+        <polygon points="${x + w + gap},${y + h / 2} ${x + w + gap - 8},${y + h / 2 - 4} ${x + w + gap - 8},${y + h / 2 + 4}" fill="#22d3ee"/>`;
+    }
+    x += w + gap;
+    return out;
+  }).join('');
+  return `<svg class="model-svg" viewBox="0 0 720 176" xmlns="http://www.w3.org/2000/svg">
+    ${parts}
+    <text class="arch-note" x="10" y="128">ST 只是提示：接收方可以忽略，忽略时行为等同普通 TLP，功能正确性不变，也不改变排序与 completion。</text>
+    <text class="arch-note" x="10" y="146">收益来自「数据放到 CPU 会读的 cache slice」：减少 snoop 与一次内存往返；hint 不准只是没收益，不会出错。</text>
+    <text class="arch-note" x="10" y="164">ST 模式与 Extended 模式不能混用：双方按 Capability / Control 协商，切换前先把 TPH Requester Enable 关掉。</text>
+  </svg>`;
+}
+
+/** TPH 处理提示模型：用 Steering Tag 把数据指向合适的 cache slice。 */
+export function tphModel() {
+  return `<div class="model-head">
+      <span class="model-badge">TPH · TLP 处理提示</span>
+      Steering Tag 随 TLP 携带 · 接收方按提示放置数据 · 提示可被忽略
+    </div>
+
+    ${sect('参考架构', '请求方按 ST 表给 TLP 打提示；RC / Home 按 ST 决定落点，命中时数据直接进目标 cache slice')}
+    ${demo(tphFlowSvg(), '一条带 TPH 的 DMA 写：DMA 引擎查 ST 表 → TLP 携带 ST / Prefix → RC 按 ST 选落点 → 数据进 LLC slice 或直达内存。', [
+    '<i class="sw blue"></i>①–② 请求方：DMA 引擎按用途选 ST，TPH Requester 负责 ST 表与模式使能。',
+    '<i class="sw amber"></i>③ 提示随包：ST 在头部字段（ST 模式）或 TPH Prefix（Extended 模式）中，不改变 TLP 语义。',
+    '<i class="sw green"></i>④–⑤ 接收方：RC / Home 按 ST 选择 cache slice；落点命中时省掉一次内存往返与 snoop。',
+    '边界：ST 越界、对端未使能或不支持时，提示被忽略，TLP 仍按普通写处理。',
+  ])}
+
+    ${sect('两种携带方式', 'ST 模式用头部字段，Extended 模式用 TPH TLP Prefix')}
+    ${stateTable(['模式', '做法', '限制'], TPH_MODES)}
+
+    ${sect('寄存器与使能', 'TPH Requester 扩展能力（0017h）负责声明模式与 ST 表')}
+    ${stateTable(['寄存器 / 结构', '内容'], TPH_REG)}
+    ${stateTable(['步骤', '动作', '失败 / 忽略'], TPH_STEPS)}
+
+    ${sect('收益与边界', 'TPH 只优化数据放置，不改变功能语义')}
+    ${formula([
+    '有 TPH：写直达目标 LLC slice → 消费者命中 LLC，省一次内存往返与 snoop',
+    '无 TPH：写先落内存，消费者读时再从内存取回',
+    '收益 ≈ 一次 DRAM 往返 + snoop 开销（与命中率相关，不是固定值）',
+    'hint 不准确 → 数据放到别处，功能正确但没有收益',
+  ], '因此 TPH 的效果完全取决于平台软件对 ST 编码的约定与消费者的访问模式；它不会让一条写变快，只会让「后续读」更容易命中。')}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有实现 TPH Requester、ST 表或 DMA 引擎，也不重放带 TPH 的 TLP；模型只解释提示机制、寄存器与收益边界。
+      实际 ST 编码由平台软件与缓存策略约定，具体取值不在规范中固定；不同实现的 ST 表大小（0 / 16 / 256 项）与位置也不同。</p>`;
+}
+
+/* ---------- PTM：精确时间测量 ---------- */
+
+const PTM_COMPONENTS = [
+  ['PTM Time Source', '通常位于 RC 或上游，提供 PTM 时基', '缺失则整条层级没有统一时间基准'],
+  ['PTM Responder', '收 PTM Request 打 t2、回 PTM Response 打 t3', 'RC 与每个 Switch 都可承担'],
+  ['PTM Requester', '发 PTM Request 记录 t1，收 Response 记录 t4', '通常在 EP；一个层级可有多个'],
+  ['PTM Extended Capability（001Fh）', 'Capability / Control / Status：声明角色、使能与状态', 'Requester 与 Responder 各自实现'],
+  ['PTM Request / Response TLP', '专用 TLP，携带时间戳', '受 L0 与流控约束，不能走低功耗态'],
+];
+
+const PTM_STEPS = [
+  ['1', '确认路径上所有组件支持 PTM 且已使能', '任一跳缺失 → 无法建立 PTM'],
+  ['2', 'Requester 周期发 PTM Request，记录 t1', '链路不在 L0 → 本次测量失败'],
+  ['3', 'Responder 收到时打 t2，回 Response 时打 t3', 'Responder 未使能 → 不响应'],
+  ['4', 'Requester 收到 Response，记录 t4', '丢包 / 重传 → 样本作废'],
+  ['5', '算 offset 与单向延迟；多次采样估计漂移', '延迟不对称 → 系统误差'],
+  ['6', '按 offset 修正本地时间戳供应用使用', 'offset 跳变 → 限幅或重新收敛'],
+];
+
+const PTM_ERRORS = [
+  ['延迟不对称', '上下行路径不同（不同跳数 / 不同 lane）造成固定偏差', '误差 = |delay_up − delay_down| / 2'],
+  ['时钟漂移', '两侧晶振 ppm 不同，offset 随时间线性变化', '漂移率 ≈ Δoffset / 采样间隔'],
+  ['低功耗', '链路进 L1 / L2 或重训期间无法测量', '回 L0 后重新收敛'],
+  ['排队抖动', 'Request / Response 在 Switch 中被反压或排队', '多次采样取最小延迟或中值'],
+  ['时间源切换', 'RC 侧时基切换造成阶跃', '需要状态位并让上层重新同步'],
+];
+
+function ptmArchSvg() {
+  return `<svg class="model-svg" viewBox="0 0 720 210" xmlns="http://www.w3.org/2000/svg">
+    ${modelBox(20, 44, 180, 56, 'PTM Time Source', 'RC / 上游时基', '#38bdf8', 'ptm-source')}
+    ${modelBox(270, 44, 180, 56, 'Switch · 中继', '逐跳测量', '#22d3ee', 'ptm-relay')}
+    ${modelBox(520, 44, 180, 56, 'EP · Requester', 't1 / t4', '#a78bfa', 'ptm-requester')}
+
+    <line x1="200" y1="66" x2="268" y2="66" stroke="#22d3ee" stroke-width="1.3"/>
+    <polygon points="264,66 256,62 256,70" fill="#22d3ee"/>
+    <line x1="450" y1="66" x2="518" y2="66" stroke="#22d3ee" stroke-width="1.3"/>
+    <polygon points="514,66 506,62 506,70" fill="#22d3ee"/>
+    <line x1="200" y1="82" x2="268" y2="82" stroke="#a78bfa" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <polygon points="204,82 212,78 212,86" fill="#a78bfa"/>
+    <line x1="450" y1="82" x2="518" y2="82" stroke="#a78bfa" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <polygon points="454,82 462,78 462,86" fill="#a78bfa"/>
+
+    ${modelBox(20, 122, 680, 44, '任一跳不支持 PTM', '该 EP 就无法建立 PTM：时间分发不会跨过缺失环节', '#f87171', 'ptm-gap')}
+
+    <text class="arch-note" x="10" y="186">PTM 逐跳测量：每段链路各自算传播延迟，端到端误差是所有跳误差之和。</text>
+    <text class="arch-note" x="10" y="204">测量要求链路处于 L0；L1 / 低功耗或重训期间没有可用的时间戳。</text>
+  </svg>`;
+}
+
+function ptmSeqSvg() {
+  const xr = 130;
+  const xs = 560;
+  const ty = 84;
+  const ry = 150;
+  return `<svg class="model-svg" viewBox="0 0 720 216" xmlns="http://www.w3.org/2000/svg">
+    <rect x="${xr - 70}" y="18" width="140" height="22" rx="6" fill="#0c1729" stroke="#2b4162"/>
+    <text class="blk-title" x="${xr}" y="33" text-anchor="middle" style="font-size:10px">EP · Requester</text>
+    <rect x="${xs - 70}" y="18" width="140" height="22" rx="6" fill="#0c1729" stroke="#2b4162"/>
+    <text class="blk-title" x="${xs}" y="33" text-anchor="middle" style="font-size:10px">RC / Switch · Responder</text>
+    <line x1="${xr}" y1="40" x2="${xr}" y2="196" stroke="#22314c" stroke-dasharray="4 4"/>
+    <line x1="${xs}" y1="40" x2="${xs}" y2="196" stroke="#22314c" stroke-dasharray="4 4"/>
+
+    <line x1="${xr}" y1="${ty}" x2="${xs}" y2="${ty}" stroke="#22d3ee" stroke-width="1.4"/>
+    <polygon points="${xs},${ty} ${xs - 8},${ty - 4} ${xs - 8},${ty + 4}" fill="#22d3ee"/>
+    <text class="arch-label" x="${(xr + xs) / 2}" y="${ty - 8}" text-anchor="middle" style="fill:#22d3ee">PTM Request</text>
+    <text class="arch-label" x="${xr + 6}" y="${ty + 14}" style="fill:#38bdf8">t1</text>
+    <text class="arch-label" x="${xs - 20}" y="${ty + 14}" style="fill:#38bdf8">t2</text>
+
+    <line x1="${xs}" y1="${ry}" x2="${xr}" y2="${ry}" stroke="#a78bfa" stroke-width="1.4"/>
+    <polygon points="${xr},${ry} ${xr + 8},${ry - 4} ${xr + 8},${ry + 4}" fill="#a78bfa"/>
+    <text class="arch-label" x="${(xr + xs) / 2}" y="${ry - 8}" text-anchor="middle" style="fill:#a78bfa">PTM Response</text>
+    <text class="arch-label" x="${xs - 20}" y="${ry + 14}" style="fill:#c4b5fd">t3</text>
+    <text class="arch-label" x="${xr + 6}" y="${ry + 14}" style="fill:#c4b5fd">t4</text>
+
+    <text class="arch-note" x="10" y="208">t1 / t4 用请求方时钟，t2 / t3 用响应方（PTM）时钟；上下行对称假设下可解出 offset 与单向延迟。</text>
+  </svg>`;
+}
+
+/** PTM 精确时间测量模型：用四次时间戳交换对齐两侧时钟。 */
+export function ptmModel() {
+  return `<div class="model-head">
+      <span class="model-badge">PTM · 精确时间测量</span>
+      PTM Request / Response 四次时间戳 · 逐跳测量 · 亚微秒级同步
+    </div>
+
+    ${sect('参考架构', 'RC 提供 PTM 时基，Switch 逐跳中继，EP 作为 Requester 测出与本地上游时钟的偏差')}
+    ${ptmArchSvg()}
+
+    ${sect('四次时间戳', '一次 Request / Response 交换给出四个时间戳，解出 offset 与单向延迟')}
+    ${demo(ptmSeqSvg(), 't1 发出请求、t2 对端收到、t3 对端回复、t4 本地收到；上下行对称时可直接解出 offset 与传播延迟。', [
+    '<i class="sw blue"></i>t1 / t4 在 Requester 本地时钟上打点；t2 / t3 在 Responder 的 PTM 时钟上打点。',
+    '<i class="sw amber"></i>往返总时间 (t4 − t1) 减去对端处理时间 (t3 − t2)，剩下的就是两段链路延迟之和。',
+    '<i class="sw green"></i>offset 用两次采样估计漂移：漂移率 ≈ Δoffset / Δt，采样间隔越大越准。',
+    '不对称的延迟不会被这套方法消除，只会变成固定偏差：这是 PTM 精度的主要系统误差来源。',
+  ])}
+
+    ${formula([
+    'offset = ((t2 − t1) + (t3 − t4)) / 2',
+    'delay  = ((t4 − t1) − (t3 − t2)) / 2',
+    '不对称误差 = |delay_up − delay_down| / 2',
+    '漂移率 ≈ Δoffset / Δt',
+  ], '四个时间戳都要求链路处于 L0 且没有重传；一旦发生排队或重试，该次样本应当丢弃，否则会把抖动当成 offset 跳变。')}
+
+    ${sect('组件与寄存器', 'PTM 由 Time Source / Responder / Requester 三种角色组成，能力由 001Fh 扩展能力声明')}
+    ${stateTable(['组件 / 结构', '职责', '约束'], PTM_COMPONENTS)}
+
+    ${sect('使能流程', '先确认整条路径支持，再周期性测量并修正本地时间戳')}
+    ${stateTable(['步骤', '动作', '失败处理'], PTM_STEPS)}
+
+    ${sect('误差来源', 'PTM 的精度不取决于链路速率，而取决于延迟对称性与采样质量')}
+    ${stateTable(['来源', '成因', '量化方式'], PTM_ERRORS)}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有实现 PTM Request / Response、PTM 时基或时间戳修正，也不重放时间同步过程；模型只解释四次时间戳与误差来源。
+      PTM 的典型精度是亚微秒级（实现好时可到数十 ns），与链路宽度 / 速率无直接关系；是否需要 PTM 取决于应用对跨设备时间戳一致性的要求。</p>`;
+}
+
+/* ---------- ACE-Lite inbound：一致性信号 ---------- */
+
+const ACEL_CH = [
+  ['AR', 'ARADDR / ARLEN / ARSIZE / ARCACHE / ARDOMAIN / ARSNOOP / ARBAR / ARUSER', 1, '#38bdf8', 'acel-ar'],
+  ['R', 'RDATA / RRESP / RLAST', -1, '#38bdf8', 'acel-ar'],
+  ['AW / W', 'AWADDR / AWLEN / AWSIZE / AWCACHE / AWDOMAIN / AWSNOOP / AWATOP', 1, '#a78bfa', 'acel-aw'],
+  ['B', 'BRESP', -1, '#a78bfa', 'acel-aw'],
+  ['AC', 'ACADDR / ACSNOOP / ACPROT', 1, '#fbbf24', 'acel-ac'],
+  ['CR', 'CRRESP[4:0]', -1, '#34d399', 'acel-cr'],
+  ['CD', 'CDDATA / CDLAST', -1, '#34d399', 'acel-cd'],
+];
+
+/** inbound 方向逐条信号的位宽与物理含义（ACE-Lite 侧字段）。 */
+const ACEL_SIGNALS = [
+  ['ARDOMAIN / AWDOMAIN', '2 bit · 主→从', '共享域：00 非共享、01 Inner Shareable、10 Outer Shareable、11 System。决定这次访问参与哪一级一致性域，DMA 写通常给 Outer 或 System'],
+  ['ARSNOOP', '4 bit · 主→从', '读事务的一致性类型：0000 ReadNoSnoop（非一致读）、0001 ReadOnce（一致性读、不要求独占）；其余编码属于完整 ACE'],
+  ['AWSNOOP', '3 bit · 主→从', '写事务的一致性类型：000 WriteNoSnoop、001 WriteUnique、010 WriteLineUnique（整行独占）。写方向没有 AC 通道参与'],
+  ['ARBAR / AWBAR', '2 bit · 主→从', '0b00 普通访问、0b01 Barrier。Barrier 只约束跨通道顺序，不携带数据'],
+  ['ARCACHE / AWCACHE', '4 bit · 主→从', 'bit0 Bufferable、bit1 Modifiable（可缓存）、bit2 Read-allocate、bit3 Write-allocate。一致性访问必须 Modifiable=1；NoSnoop 访问通常置 0，避免设备侧留下副本'],
+  ['AWATOP', '6 bit · 主→从', '写原子操作编码（add / swap 等）。inbound 的原子 TLP 会带该字段，设备侧据此执行原子并回完成'],
+  ['ARLEN / AWLEN', '8 bit · 主→从', 'burst 长度 = beat 数 − 1。一个 TLP 可能被拆成多个 burst（跨 4 KB 边界或 outstanding 受限时）'],
+  ['ARSIZE / AWSIZE', '3 bit · 主→从', '每 beat 字节数 = 2^size，由 TLP 的 Length 与首地址对齐推导'],
+  ['ARLOCK / AWLOCK', '1 bit · 主→从', 'AXI 互斥锁语义；PCIe 没有对应语义，通常恒为 0（不使用）'],
+  ['ARQOS / AWQOS', '4 bit · 主→从', 'QoS 提示；多数实现恒 0，不参与 PCIe 的 TC / VC 映射'],
+  ['ARUSER / AWUSER', 'N bit · 主→从', '旁路信息，常用来携带地址与控制字段的奇偶校验位，供互连检测单粒子翻转'],
+  ['AxMISC · TPH', '11 bit · 主→从', 'TLP 处理提示随事务送到设备侧：TH = 提示存在、PH = 提示类型、ST = Steering Tag，与 TPH 模型的字段一致'],
+  ['R / B MISC · CPL_STAT', '3 bit · 从→主', '完成状态回映射：000 SC、001 UR、010 RRS、100 CA；决定 PCIe 侧回哪种 Completion'],
+  ['CSYSREQ / CSYSACK / CACTIVE', '1 bit · 双向', 'AXI 低功耗握手；桥接实现通常不支持 AXI 低功耗态，CACTIVE 恒高、AXI 时钟常开'],
+  ['ACLK / ARESETn', '1 bit · 输入', 'AXI 时钟与复位。inbound 事务全部同步于 AXI 时钟域，跨到 PCIe 时钟域需要异步桥'],
+];
+
+const ACEL_CTRL = [
+  ['共享域与 Cache 属性的来源', 'AxDOMAIN / AxCACHE 可由一致性控制寄存器配置，也可由控制器按 TLP 的 NoSnoop 位与地址属性自动推导；两种方式互斥'],
+  ['错误映射', 'AXI 侧 SLVERR / DECERR → PCIe 侧 CA（Completer Abort）；成功完成时用 CPL_STAT 选择 SC / UR / RRS / CA'],
+  ['拆分与边界', '一个 TLP 跨越 4 KB 边界时要拆成多个 burst；同时受 tag 与缓冲的 outstanding 限制'],
+  ['低功耗', 'AXI 的 CACTIVE / CSYSREQ 在本类桥接里通常不使用，时钟常开；省电交给 PCIe 侧的 L1 / L2'],
+  ['一致性前提', 'NoSnoop 事务不触发 snoop；设备若有缓存，软件必须在前后做 flush / invalidate，否则会读到旧数据'],
+];
+
+const ACEL_FIELDS = [
+  // 共享域：直接决定这次访问参与哪一级一致性
+  ['AxDOMAIN[1:0]', '00 非共享（Non-shareable）', '不参与任何一致性域：其他 master 的 snoop 不会到达本设备，只适合设备私有数据；延迟最低，但与其他 master 共享的数据不能用它'],
+  ['AxDOMAIN[1:0]', '01 Inner Shareable', '同一 inner 域内一致，通常是一个 cluster 或一级 cache 层级；域外的 snoop 不会进入'],
+  ['AxDOMAIN[1:0]', '10 Outer Shareable', '跨 cluster / 跨 die 一致；多核 SoC 的 IO 一致性访问通常用这一级'],
+  ['AxDOMAIN[1:0]', '11 System', '全系统可见，覆盖所有 outer 域；用于必须被全部 cache 观察到的访问'],
+  // 读一致性类型
+  ['ARSNOOP[3:0]', '0000 ReadNoSnoop', '非一致读：不查目录、不发 snoop，可能读到别的 cache 里的旧数据；延迟最低，正确性由软件维护'],
+  ['ARSNOOP[3:0]', '0001 ReadOnce', '一致性读：查目录并 snoop 持有者，但读后本端不保留副本；ACE-Lite 的读一致性只到这一级'],
+  // 写一致性类型
+  ['AWSNOOP[2:0]', '000 WriteNoSnoop', '非一致写：不触发 snoop；设备若缓存该行，软件必须在其前后 flush / invalidate'],
+  ['AWSNOOP[2:0]', '001 WriteUnique', '一致性写：写前确保其他副本失效，写完本端为唯一副本'],
+  ['AWSNOOP[2:0]', '010 WriteLineUnique', '一致性整行独占写：适合整行覆盖，避免逐字节维护部分行状态'],
+  // 屏障
+  ['AxBAR[1:0]', '00 普通访问', '普通读写，不附带跨通道顺序约束；绝大多数事务都是这个值'],
+  ['AxBAR[1:0]', '01 Barrier', '屏障事务：约束同一 master 的读写通道顺序，不携带数据，完成即表示屏障之前的访问已可见'],
+  // 缓存属性
+  ['AxCACHE[3:0]', 'bit1 Modifiable = 1', '允许缓存该行；一致性访问（ReadOnce / WriteUnique）必须置 1，否则互连可能拒绝或降级'],
+  ['AxCACHE[3:0]', 'bit1 Modifiable = 0', '不缓存、直通内存；NoSnoop 访问通常这样配，避免设备侧留下须被 snoop 的副本'],
+  ['AxCACHE[3:0]', 'bit0 Bufferable = 1', '允许写缓冲：写完成可以提前返回，降低写延迟，但要保证后续读不会绕过缓冲'],
+  ['AxCACHE[3:0]', 'bit3:2 Read / Write-allocate', '分配提示：读 / 写未命中时是否分配 cache 行；仅影响性能，不改变一致性语义'],
+  // snoop 类型（inbound 的 AC 通道）
+  ['ACSNOOP[3:0]', 'SnpOnce', '读一次数据并返回，不要求持有者改变状态；适合只读共享，代价最小'],
+  ['ACSNOOP[3:0]', 'SnpShared', '要求持有者降为 Shared，可带回数据；用于请求方只想共享读'],
+  ['ACSNOOP[3:0]', 'SnpClean', '要求把脏数据写回并保留行（Clean）；后续仍可被其他 master 使用'],
+  ['ACSNOOP[3:0]', 'SnpUnique', '要求其他副本全部失效，使请求方拿到独占；写之前常用'],
+  ['ACSNOOP[3:0]', 'SnpCleanInvalid', '脏数据先写回再失效；被 snoop 的行之后不可再用'],
+  ['ACSNOOP[3:0]', 'SnpMakeInvalid', '直接失效，不要求数据；最短的一条 snoop，用于确定不再需要该行的场景'],
+  // snoop 响应
+  ['CRRESP[4:0]', 'Data = 1', '本次 snoop 带数据：数据走 CD 通道返回，且 CD 必须先于 CR 完成'],
+  ['CRRESP[4:0]', 'PassDirty = 1', '交出的数据是脏的：互连负责把它写回内存，设备侧不再保留修改'],
+  ['CRRESP[4:0]', 'Shared = 1', 'snoop 后该行仍被多个 cache 共享，未被失效'],
+  ['CRRESP[4:0]', 'WasUnique = 1', 'snoop 前该行是独占状态；互连据此更新目录，避免重复 snoop'],
+];
+
+/** 把同一字段的多行编码合并成一行：编码取值与含义都按行对齐，字段只出现一次。 */
+function groupCodes(rows) {
+  const out = [];
+  for (const [field, code, mean] of rows) {
+    const last = out[out.length - 1];
+    if (last && last[0] === field) {
+      last[1] += `\n${code}`;
+      last[2] += `\n${mean}`;
+    } else {
+      out.push([field, code, mean]);
+    }
+  }
+  return out;
+}
+
+const ACEL_MAP = [
+  ['非一致 DMA 读（NoSnoop=1 的 TLP Read）', 'AR：ReadNoSnoop', 'AxDOMAIN = 非共享，AxCACHE 允许 Modifiable=0'],
+  ['一致性读（CXL.cache / 一致性 DMA）', 'AR：ReadOnce', 'AxDOMAIN = Outer / System，AxCACHE 置 Modifiable'],
+  ['非一致 DMA 写', 'AW：WriteNoSnoop', '无 AC 参与，一致性由软件 flush 维护'],
+  ['一致性写（独占）', 'AW：WriteUnique', 'AxDOMAIN 共享，写前必须先拿到独占'],
+  ['主机对设备 cache 行的失效', 'AC：SnpMakeInvalid / SnpCleanInvalid', '设备回 CR（必要时经 CD 回脏数据）'],
+  ['inbound 原子 TLP', 'AW：WriteUnique + AWATOP', '带原子编码，设备侧执行后回 SC / CA'],
+  ['设备脏数据被 snoop 取走', 'CD：数据 + CRRESP.PassDirty', '数据先回（CD），响应后回（CR），顺序不能反'],
+];
+
+const ACEL_STEPS = [
+  ['1', 'AC 通道收到 snoop（ACADDR + ACSNOOP）', 'ACVALID / ACREADY 握手完成即进入设备'],
+  ['2', '设备查 tag：命中则按 snoop 类型迁移行状态', '未命中直接回 CR（不带数据）'],
+  ['3', '若行是 dirty：先在 CD 通道回数据', 'CD 必须先于 CR 完成'],
+  ['4', 'CR 通道回 CRRESP（Data / PassDirty / Shared）', 'PassDirty 置位表示脏数据已交出'],
+  ['5', '互连据此更新目录 / 行状态', '超时未回 CR → 互连侧报 snoop 超时'],
+];
+
+function acelSignalSvg() {
+  const x1 = 150;
+  const x2 = 540;
+  const y0 = 60;
+  const step = 28;
+  const rows = ACEL_CH.map(([name, sigs, dir, color, key], i) => {
+    const y = y0 + i * step;
+    const arrow = dir === 1
+      ? `<polygon points="${x2},${y} ${x2 - 8},${y - 4} ${x2 - 8},${y + 4}" fill="${color}"/>`
+      : `<polygon points="${x1},${y} ${x1 + 8},${y - 4} ${x1 + 8},${y + 4}" fill="${color}"/>`;
+    return `<g class="arch-link" data-arch="${key}" role="button" tabindex="0" aria-label="${name} 通道">
+      <rect x="${x1}" y="${y - 10}" width="${x2 - x1}" height="20" fill="transparent"/>
+      <line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${color}" stroke-width="1.3" ${dir === -1 ? 'stroke-dasharray="6 4"' : ''}/>
+      ${arrow}
+    </g>
+    <rect x="20" y="${y - 9}" width="46" height="18" rx="4" fill="#0c1729" stroke="${color}"/>
+    <text class="arch-label" x="43" y="${y + 4}" text-anchor="middle" style="fill:${color}">${name}</text>
+    <text class="arch-label" x="${(x1 + x2) / 2}" y="${y - 5}" text-anchor="middle" style="font-size:8px">${sigs}</text>`;
+  }).join('');
+  return `<svg class="model-svg" viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg">
+    <rect x="${x1 - 26}" y="34" width="4" height="${y0 + step * (ACEL_CH.length - 1) - 40}" fill="#22314c"/>
+    <text class="arch-note" x="${x1 - 26}" y="28">互连 · ACE-Lite 主端口</text>
+    <text class="arch-note" x="${x2 + 8}" y="28">设备 · ACE-Lite 从端口（inbound）</text>
+    ${rows}
+    <text class="arch-note" x="10" y="270">实线 = inbound（进入设备）；虚线 = 设备回给互连的数据与应答。AC / CR / CD 三个通道只在一致性场景出现。</text>
+    <text class="arch-note" x="10" y="288">AxSNOOP / AxDOMAIN / AxCACHE 决定这次访问是否参与一致性；ACSNOOP 决定设备要执行哪种失效或取数动作。</text>
+  </svg>`;
+}
+
+function acelSeqSvg() {
+  const lanes = [110, 330, 580];
+  const labels = ['互连（主端口）', '设备 · ACE-Lite 从端口', '设备 cache / DDR'];
+  const steps = [
+    [62, 0, 1, '#fbbf24', '① AC：SnpUnique / SnpMakeInvalid'],
+    [98, 1, 2, '#38bdf8', '② 查 tag，命中则迁移行状态'],
+    [136, 2, 1, '#34d399', '③ CD：dirty 时先回数据'],
+    [174, 1, 0, '#34d399', '④ CR：CRRESP（Data / PassDirty）'],
+  ];
+  const mk = ([y, from, to, color, label]) => {
+    const dir = to > from ? 1 : -1;
+    const a = lanes[from];
+    const b = lanes[to];
+    return `<line x1="${a}" y1="${y}" x2="${b}" y2="${y}" stroke="${color}" stroke-width="1.3"/>
+      <polygon points="${b},${y} ${b - 7 * dir},${y - 3.5} ${b - 7 * dir},${y + 3.5}" fill="${color}"/>
+      <text class="arch-label" x="${(a + b) / 2}" y="${y - 7}" text-anchor="middle" style="fill:${color}">${label}</text>`;
+  };
+  return `<svg class="model-svg" viewBox="0 0 720 220" xmlns="http://www.w3.org/2000/svg">
+    ${lanes.map((x, i) => `<line x1="${x}" y1="34" x2="${x}" y2="200" stroke="#22314c" stroke-dasharray="4 4"/>
+      <rect x="${x - 66}" y="14" width="132" height="20" rx="6" fill="#0c1729" stroke="#2b4162"/>
+      <text class="blk-title" x="${x}" y="28" text-anchor="middle" style="font-size:10px">${labels[i]}</text>`).join('')}
+    ${steps.map(mk).join('')}
+    <text class="arch-note" x="10" y="214">顺序约束：数据必须先于响应（CD 先于 CR）；一次 snoop 的 CR 超时会让互连侧把该行标为不可用。</text>
+  </svg>`;
+}
+
+/** ACE-Lite inbound 一致性信号模型：主机 / 互连进入设备的读写与 snoop。 */
+export function acelModel(ctx = {}) {
+  const link = ctx.link || {};
+  const gen = link.gen ?? 5;
+  const width = link.width ?? 16;
+  return `<div class="model-head">
+      <span class="model-badge">ACE-Lite · inbound 一致性信号</span>
+      AR / AW / AC 进入设备 · CR / CD 回互连 · Snoop 子集由实现声明
+    </div>
+
+    ${sect('方向定义', 'inbound = 从 PCIe / CXL 侧进入设备 SoC 的读、写与 snoop；outbound = 设备主动发起的访问')}
+    <p class="hint">在 PCIe / CXL 桥接或一致性 DMA 场景里，设备侧 SoC 通常把 PCIe 控制器挂成 ACE-Lite 的 master：
+      主机侧的 TLP 被翻译成 AR / AW 事务进入设备，主机对设备缓存行的失效则翻译成 AC 通道的 snoop。
+      本模型只描述 inbound 这一侧；outbound（设备读主机内存）使用同一套通道，方向相反。</p>
+
+    ${sect('通道与信号', '七个通道：AR / R、AW / W、B、AC、CR、CD；inbound 只看 AR、AW、AC 进入，R / B / CR / CD 返回')}
+    ${acelSignalSvg()}
+
+    ${sect('关键字段与编码', '字段只出现一次，编码取值与含义逐行对齐：AxDOMAIN / ARSNOOP / AWSNOOP / AxBAR / AxCACHE / ACSNOOP / CRRESP')}
+    <div class="table-full">${stateTable(['字段', '编码取值', '含义与作用'], groupCodes(ACEL_FIELDS))}</div>
+
+    ${sect('逐条信号的物理含义', 'inbound 事务在 ACE-Lite 端口上落到这些信号：宽度、方向与它到底约束什么')}
+    ${stateTable(['信号', '位宽 / 方向', '物理含义'], ACEL_SIGNALS)}
+
+    ${sect('控制、拆分与错误映射', '同一个 TLP 在 AXI 侧怎么被拆、怎么被拒绝，决定了设备看到的“物理行为”')}
+    ${stateTable(['主题', '说明'], ACEL_CTRL)}
+
+    ${sect('PCIe / 主机侧事务到 ACE-Lite 的映射', '一致性访问与 NoSnoop 访问走不同的 AxSNOOP，行为差别很大')}
+    ${stateTable(['PCIe / 主机侧事务', 'ACE-Lite 事务', '关键字段'], ACEL_MAP)}
+
+    ${sect('一次 inbound snoop', '互连要失效设备里的一行：AC 进入设备，dirty 时先用 CD 回数据，再用 CR 回响应')}
+    ${demo(acelSeqSvg(), 'inbound snoop 四步：AC 送达 snoop → 设备查 tag 并迁移行状态 → dirty 时 CD 回数据 → CR 回 CRRESP。', [
+    '<i class="sw amber"></i>① AC 通道：ACADDR 指出行地址，ACSNOOP 说明要做 SnpUnique 还是 SnpMakeInvalid。',
+    '<i class="sw blue"></i>② 设备侧：查 tag；命中则按 snoop 类型迁移（Shared → Invalid，Unique → Invalid），未命中直接回 CR。',
+    '<i class="sw green"></i>③–④ 回数据与响应：CD 先回脏数据，CR 再回 CRRESP（Data / PassDirty）；顺序不能反。',
+    '边界：设备若根本不缓存，就只回 CR（Data=0），这类“纯 IO 设备”的一致性开销最小。',
+  ])}
+    ${stateTable(['步骤', '动作', '约束 / 超时'], ACEL_STEPS)}
+
+    ${sect('时序与边界', 'ACE-Lite 只提供“可被 snoop / 可发起一致性访问”的能力，不负责完整的 cache 状态机')}
+    ${formula([
+      'snoop 延迟 = AC 握手 + tag 查询 +（dirty 时 CD 传输）+ CR 响应',
+      '未完成 snoop 数 ≤ AC / CR 通道的 outstanding 能力',
+      'NoSnoop 事务不产生 AC：一致性由软件 flush / barrier 维护',
+      'ACE-Lite 是 ACE 子集：不支持 DVM，也不支持完整的 cache 维护事务',
+    ], '因此设备侧要么不缓存（只回 CR，最省），要么自建 tag 与行状态机来响应 snoop；一旦实现缓存却不响应 AC，就会出现“主机改了内存、设备仍用旧数据”的隐蔽错误。')}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有实现 ACE-Lite 通道或设备侧 cache 状态机，也不重放 inbound 事务；模型只解释信号、编码与 snoop 流程。
+      当前链路配置为 Gen${gen} ×${width}，与 ACE-Lite 的字段宽度无关：ACE-Lite 是设备内部互连协议，
+      PCIe / CXL 侧的事务需要经过桥接或一致性网关翻译，具体映射由 SoC 设计决定。</p>`;
 }
 
 /* ---------- 架构方块说明：点击方块弹出公式与物理含义 ---------- */
@@ -4984,6 +5743,42 @@ const ARCH_INFO = {
       meaning: '控制器把 CXS 上的 CHI 侧请求翻译成 CXL 包；CXL.io 与数据面解耦，枚举完成后才启用 cache / mem。',
       value: '三协议复用',
     },
+    'cxs-phy': {
+      title: 'PCIe / CXL PHY · x16 SerDes',
+      kind: '硬件',
+      io: 'CXL 控制器 ↔ 差分对',
+      formula: [
+        'PCS + PMA：lane 按 4 lane 一组绑定，x16 = 4 个 x4 macro，x8 = 2 个，x4 = 1 个',
+        'PLL：共享经 REF CLK 的 MPLL，per-lane RPLL 也可由独立源提供',
+        '速率：Gen5 32 GT/s、Gen6 64 GT/s（PAM4），编码 128b/130b 或 Flit',
+      ],
+      meaning: 'PHY 只负责把控制器交来的符号可靠地送过封装与板级走线；它不理解 CXL 包，链路建不起来时上层只能看到「设备不出现」。',
+      value: 'lane 按 4 lane 分组',
+    },
+    'cxs-link': {
+      title: '芯片间链路 · 差分对 / AC 耦合',
+      kind: '电气',
+      io: 'PHY A ↔ PHY B',
+      formula: [
+        '每 lane 2 对差分线（TX / RX 各一对），x16 共 32 对、x8 共 16 对',
+        'TX 侧串 AC 耦合电容隔直，两侧共模与供电域独立',
+        '可选 Retimer 重建信号，对 LTSSM 透明但多一跳延迟',
+      ],
+      meaning: '芯片间互连的物理前提：走线损耗、AC 耦合、连接器与过孔都要在通道预算内；否则 LTSSM 会停在 Polling 或降宽降速。',
+      value: '差分对 + AC 耦合',
+    },
+    'cxs-ltssm': {
+      title: 'LTSSM · 链路训练',
+      kind: '协议',
+      io: 'PHY ↔ 对端 PHY',
+      formula: [
+        'Detect → Polling → Configuration → L0（异常回 Recovery）',
+        'Polling：TS1 / TS2 完成 bit lock、symbol lock、lane 极性纠正',
+        'Configuration：协商 link number、lane 数、速率，训练 TX / RX EQ',
+      ],
+      meaning: '链路训练是速率与宽度的协商过程：先按支持的速率建链，失败就降速 / 降宽重试；进入 L0 之前不能发任何 TLP，CXL 层协商必须等它完成。',
+      value: 'Detect → L0',
+    },
     'cxs-ddr': {
       title: '本地 DDR',
       kind: '硬件',
@@ -4991,6 +5786,227 @@ const ARCH_INFO = {
       formula: ['经 SN-F 访问', '可被本地 HN-F 或对端 CXL.mem 访问', 'HDM Decoder 决定远端可见范围'],
       meaning: '芯片间共享内存的最终落点；哪些地址暴露给对端由 HDM Decoder 与平台策略决定。',
       value: '共享内存',
+    },
+  },
+  n2mc: {
+    'n2mc-rnf': {
+      title: 'N2 Cluster · RN-F',
+      kind: '硬件',
+      io: 'CHI 请求节点',
+      formula: [
+        '每颗 chip 的 N2 核经 CMN-700 mesh 组成 RN-F 集群',
+        'RN-F 完全一致，cache 行状态由地址对应的 HN-F 维护',
+        '支持 DVM 维护操作（TLB / ASID 同步）',
+      ],
+      meaning: '核不知道自己访问的数据在对端 chip 还是本地 DDR：地址决定 Home，Home 再决定 snoop 是否跨片。',
+      value: 'RN-F · 多核集群',
+    },
+    'n2mc-mesh': {
+      title: 'CMN-700 Mesh',
+      kind: '硬件',
+      io: 'CHI 交换与路由',
+      formula: [
+        '连接 RN-F / HN-F / SN-F / SLC 与 CML 端口',
+        '按 NodeID 路由；multi-chip 时 NodeID 含 chip ID',
+        '同一套 CHI 规则既服务片内也服务跨片请求',
+      ],
+      meaning: 'mesh 是一致性域的载体：multi-chip 模式下两个 mesh 被视为一个逻辑 mesh，所以跨片请求不需要额外协议转换。',
+      value: 'CHI 网格',
+    },
+    'n2mc-hnf': {
+      title: 'HN-F + SLC · Home Node',
+      kind: '硬件',
+      io: '一致性排序点',
+      formula: [
+        '地址交织后负责固定的一段物理地址',
+        'Snoop Filter 记录本地与远端（另一颗 chip）副本',
+        'SLC 可充当 Home，命中时不必出片',
+      ],
+      meaning: '「每个地址只有一个 Home」是多芯片一致性的根：所有读写、snoop、写回都被同一个 HN-F 串行化。',
+      value: 'Home / PoC',
+    },
+    'n2mc-snf': {
+      title: 'SN-F / 本地 DDR',
+      kind: '硬件',
+      io: '内存访问',
+      formula: ['接收 Home 的读写请求，访问本地 DDR', '远端请求也落到本 chip 的 SN-F', '受本地 DDR 带宽与 CML 带宽双重约束'],
+      meaning: '每颗 chip 的 DDR 只由本片 SN-F 访问；对端要来取数据，必须经 Home 与 CML。',
+      value: '本地内存',
+    },
+    'n2mc-d2d': {
+      title: 'Die-to-Die PHY · CML 物理层',
+      kind: '电气',
+      io: 'CML 端口 ↔ 对端 CML 端口',
+      formula: [
+        '并行 D2D（中介层）或 SerDes（基板 / 线缆），lane 数与速率由封装决定',
+        '训练：lane 对齐 / de-skew、bit lock、TX / RX 均衡',
+        '参考时钟共源或独立，弹性缓冲吸收 ppm 差',
+      ],
+      meaning: 'CML 的物理层不属于 CMN-700：协议一致，但 PHY 形态由封装与距离决定。训练完成前 CML 端口必须保持 down，否则跨片 snoop 会超时。',
+      value: '并行 / SerDes',
+    },
+    'n2mc-cml': {
+      title: 'CML · Coherent Mesh Link',
+      kind: '电气 / 协议',
+      io: 'Chip A mesh ↔ Chip B mesh',
+      formula: [
+        'die-to-die 双向链路，承载 CHI 的 REQ / SNP / RSP / DAT',
+        '保持 CHI 排序与 PoC / PoS 语义，不额外引入协议层',
+        '带宽与延迟直接决定跨片一致性开销',
+      ],
+      meaning: 'CML 是一致性的物理基础：不仅搬数据，还搬 snoop 与响应；链路不通就只能回退为非一致分区。',
+      value: 'die-to-die',
+    },
+  },
+  tph: {
+    'tph-ep': {
+      title: 'EP · DMA 引擎',
+      kind: '硬件',
+      io: '发起带 ST 的请求',
+      formula: ['按用途选择 Steering Tag（读、写、双向数据结构）', 'ST 由驱动 / 平台软件在提交 DMA 时指定', '不改变请求语义，只影响数据放置'],
+      meaning: 'DMA 引擎是最常见的 TPH 使用方：它知道数据接下来会被谁读，因此能给出有价值的放置提示。',
+      value: '请求方',
+    },
+    'tph-req': {
+      title: 'TPH Requester',
+      kind: '寄存器',
+      io: 'ST 表 ↔ TLP 头部 / 前缀',
+      formula: [
+        'TPH Requester Capability（0017h）：模式与 ST 表大小',
+        'Control：00 关闭 / 01 ST 模式 / 10 Extended 模式',
+        'ST 表：每项 16 bit，低 8 bit 为 ST',
+      ],
+      meaning: 'Requester 负责把软件给的提示变成线上字段；模式必须与对端能力匹配，否则提示会被忽略。',
+      value: 'ST 表 + Enable',
+    },
+    'tph-tlp': {
+      title: 'TLP · ST / TPH Prefix',
+      kind: '协议',
+      io: '请求方 ↔ 接收方',
+      formula: [
+        'ST 模式：ST 在 Memory Request 头部预留字段',
+        'Extended 模式：TPH TLP Prefix 携带 ST',
+        '两种模式不能混用；不认识前缀的实现按普通 TLP 处理',
+      ],
+      meaning: '提示随包走，不需要带外通道；因此 TPH 对链路与交换没有额外影响。',
+      value: '提示随包',
+    },
+    'tph-rc': {
+      title: 'RC / Home · 按 ST 放置',
+      kind: '硬件',
+      io: '选择落点',
+      formula: ['按 ST 查自身策略，选择 LLC slice 或直达内存', '提示可被忽略：忽略时等同普通写', '不参与排序与 completion 语义'],
+      meaning: '接收方是收益实现方：它不仅要知道 ST，还要有对应的 cache slice 选择逻辑，TPH 才真正生效。',
+      value: '落点决策',
+    },
+    'tph-target': {
+      title: 'LLC slice / DRAM',
+      kind: '硬件',
+      io: '数据落点',
+      formula: ['命中目标 slice → 消费者后续读直接命中 LLC', '未命中 / 忽略提示 → 数据落内存', '收益与消费者访问模式强相关'],
+      meaning: 'TPH 的价值只在「同一份数据马上被读」时成立；跨 die 或跨 socket 场景收益最明显。',
+      value: 'cache slice',
+    },
+  },
+  ptm: {
+    'ptm-source': {
+      title: 'PTM Time Source',
+      kind: '硬件',
+      io: '提供 PTM 时基',
+      formula: ['通常位于 RC 或上游，作为整条层级的时间基准', '可由本地晶振或外部时源驱动', '时基切换会造成时间戳阶跃'],
+      meaning: 'PTM 不规定时基怎么来，只规定怎么把时基传播到下游并测出偏差；时源本身的质量决定最终精度上限。',
+      value: '时基',
+    },
+    'ptm-relay': {
+      title: 'Switch · PTM 中继',
+      kind: '硬件',
+      io: '逐跳测量',
+      formula: ['每一跳各自做 Request / Response 测量', '跳数越多，累计误差越大', '不支持 PTM 的 Switch 会截断时间分发'],
+      meaning: 'PTM 是逐跳机制而不是端到端透传：中间设备既转发也测量，因此每一跳的对称性都会被累加进误差。',
+      value: '逐跳',
+    },
+    'ptm-requester': {
+      title: 'EP · PTM Requester',
+      kind: '硬件',
+      io: 't1 / t4 采样',
+      formula: [
+        'offset = ((t2 − t1) + (t3 − t4)) / 2',
+        'delay = ((t4 − t1) − (t3 − t2)) / 2',
+        '多次采样估计漂移率',
+      ],
+      meaning: 'Requester 只用自己的本地时钟就能算出与上游 PTM 时钟的偏差，不需要额外布线，这也是 PTM 相对外置时间同步的价值。',
+      value: '计算 offset',
+    },
+    'ptm-gap': {
+      title: '缺失 PTM 的环节',
+      kind: '约束',
+      io: '路径中断',
+      formula: ['路径上任一跳不支持 PTM → Requester 建立不了 PTM', '此时只能退回外置时间同步（如 PTP / 独立时码）', '部分实现只报「PTM 不可用」，不影响链路功能'],
+      meaning: 'PTM 的前提是整条路径的组件都支持并已使能；这也是平台设计时需要从 RC 到 EP 逐段确认的原因。',
+      value: '整条路径要求',
+    },
+  },
+  acel: {
+    'acel-ar': {
+      title: 'AR / R · inbound 读',
+      kind: '协议',
+      io: '互连 → 设备',
+      formula: [
+        'ARSNOOP：ReadNoSnoop(0b0000) / ReadOnce(0b0001)',
+        'ARDOMAIN：非共享 / Inner / Outer / System',
+        'ARCACHE：Modifiable 表示允许缓存该行',
+        'ARLEN 跨 4 KB 边界时拆成多个 burst；ARUSER 携带地址奇偶校验',
+      ],
+      meaning: 'inbound 读是主机取设备内存：ReadNoSnoop 走非一致路径（快但要求软件维护一致性），ReadOnce 参与一致性域。',
+      value: '读请求',
+    },
+    'acel-aw': {
+      title: 'AW / W / B · inbound 写',
+      kind: '协议',
+      io: '互连 → 设备',
+      formula: [
+        'AWSNOOP：WriteNoSnoop(000) / WriteUnique(001) / WriteLineUnique(010)',
+        'AWATOP[5:0]：原子操作编码，普通写为 0',
+        'B 通道回 BRESP；完成状态由 CPL_STAT 决定回 SC / UR / RRS / CA',
+      ],
+      meaning: '写方向没有 AC 参与：NoSnoop 写不会触发 snoop，设备若有缓存必须由软件在前后做 flush / invalidate；原子写靠 AWATOP 表达。',
+      value: '写请求',
+    },
+    'acel-ac': {
+      title: 'AC · snoop 进入设备',
+      kind: '协议',
+      io: '互连 → 设备',
+      formula: [
+        'ACADDR 指出被 snoop 的行地址',
+        'ACSNOOP：SnpOnce / SnpShared / SnpClean / SnpUnique / SnpCleanInvalid / SnpMakeInvalid 等',
+        '子集由设备实现与互连配置共同决定',
+      ],
+      meaning: 'AC 是 inbound 方向唯一“由别人发起”的通道：设备必须能响应，否则主机的一致性写会拿到过期数据。',
+      value: 'snoop 请求',
+    },
+    'acel-cr': {
+      title: 'CR · snoop 响应',
+      kind: '协议',
+      io: '设备 → 互连',
+      formula: [
+        'CRRESP[4:0]：Data / PassDirty / Shared / WasUnique 等状态位',
+        'Data=1 表示本次 snoop 有数据在 CD 通道返回',
+        'CR 必须在 CD 之后完成',
+      ],
+      meaning: 'CR 是设备对 snoop 的“结论”：行是否还存在、脏数据是否已交出，互连据此更新目录状态。',
+      value: 'snoop 应答',
+    },
+    'acel-cd': {
+      title: 'CD · snoop 数据',
+      kind: '协议',
+      io: '设备 → 互连',
+      formula: [
+        'CDDATA 携带被 snoop 行的数据',
+        'CDLAST 标记最后一个 beat',
+        '仅在 CRRESP.Data=1 时有效',
+      ],
+      meaning: '只有脏行（或被要求回数据）时才用 CD；干净行只回 CR，可以省掉一整次数据传输。',
+      value: 'snoop 数据',
     },
   },
   mctp: {

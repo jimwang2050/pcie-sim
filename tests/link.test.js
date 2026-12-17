@@ -32,7 +32,7 @@ import { buildFlitGen6 } from '../js/scenarios/flit_gen6.js';
 import { buildEnumeration } from '../js/scenarios/enumeration.js';
 import { interpretEvent } from '../js/core/event_info.js';
 import { inspectorHtml } from '../js/ui/panels.js';
-import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel, n2mcModel, acelModel, tphModel, ptmModel, pllModel, refResModel, phyClockModel } from '../js/ui/models.js';
+import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel, cxsbModel, ccgModel, n2mcModel, acelModel, tphModel, ptmModel, pllModel, refResModel, phyClockModel } from '../js/ui/models.js';
 
 test('TS1 有序集编解码往返一致', () => {
   const pkt = buildOrderedSet('TS1', { gen: 3, width: 8, nFts: 12, laneNumbers: [0, 1, 2, 3, 4, 5, 6, 7] });
@@ -575,6 +575,34 @@ test('ACE-Lite inbound 模型：信号与 snoop 流程', () => {
   assert.ok(ac.formula.some((f) => f.includes('ACSNOOP')), 'AC 浮窗缺少 snoop 编码');
   const cr = archInfo('acel', 'acel-cr', {}, null);
   assert.ok(cr.formula.some((f) => f.includes('CRRESP')), 'CR 浮窗缺少 CRRESP');
+});
+
+test('CXS.B 接口模型：四通道与 credit 流控', () => {
+  const html = cxsbModel();
+  for (const text of ['CXS.B', 'REQ', 'SNP', 'RSP', 'DAT', 'CREDIT', 'protocol ID',
+    'CXL.io', 'CXL.cache', 'CXL.mem', 'CCIX', 'credit', 'NodeID', '点对点']) {
+    assert.ok(html.includes(text), `CXS.B 模型缺少 ${text}`);
+  }
+  for (const key of ['cxsb-mesh', 'cxsb-ctrl', 'cxsb-req', 'cxsb-snp', 'cxsb-rsp', 'cxsb-dat', 'cxsb-credit']) {
+    assert.ok(html.includes(`data-arch="${key}"`), `${key} 方块应可点击`);
+    assert.ok(archInfo('cxsb', key, {}, null), `${key} 浮窗缺失`);
+  }
+  const req = archInfo('cxsb', 'cxsb-req', {}, null);
+  assert.ok(req.formula.some((f) => f.includes('protocol ID')), 'REQ 浮窗缺少 protocol ID');
+});
+
+test('CCG 网关模型：DCOH / HDM 与三条协议路径', () => {
+  const html = ccgModel({ link: { gen: 5, width: 16 } });
+  for (const text of ['CCG', 'DCOH', 'HDM Decoder', 'CXL.io', 'CXL.cache', 'CXL.mem',
+    'Type 1 / 2 / 3', 'Switch', 'T_CXL', 'T_CCG', 'CXS.B', 'flit']) {
+    assert.ok(html.includes(text), `CCG 模型缺少 ${text}`);
+  }
+  for (const key of ['ccg-mesh', 'ccg-dcoh', 'ccg-hdm', 'ccg-credit', 'ccg-cxsb', 'ccg-bridge', 'ccg-ctrl', 'ccg-phy', 'ccg-dev']) {
+    assert.ok(html.includes(`data-arch="${key}"`), `${key} 方块应可点击`);
+    assert.ok(archInfo('ccg', key, {}, null), `${key} 浮窗缺失`);
+  }
+  const dcoh = archInfo('ccg', 'ccg-dcoh', {}, null);
+  assert.ok(dcoh.formula.some((f) => f.includes('snoop')), 'DCOH 浮窗缺少 snoop 代理说明');
 });
 
 test('REF CLK 典型模型：中继器与扇出', () => {

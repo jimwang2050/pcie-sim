@@ -34,7 +34,7 @@ import { eyeSvg, pam4UiSvg } from './ui/eye.js';
 import { GEN_RATE } from './core/packet.js';
 import {
   eqModel, cdrModel, pllModel, refResModel, phyClockModel, genModel, pmModel, rasModel, orderingModel,
-  doeModel, ideModel, tdispModel, mctpModel, cxsModel, n2mcModel, acelModel, tphModel, ptmModel, archInfo,
+  doeModel, ideModel, tdispModel, mctpModel, cxsModel, cxsbModel, ccgModel, n2mcModel, acelModel, tphModel, ptmModel, archInfo,
   L_STATE_ROWS, D_DEF, P_DEF, PM_LAYERS,
 } from './ui/models.js';
 import { renderCfgLayout, renderCfgFieldDetail } from './ui/cfg_layout.js';
@@ -562,6 +562,8 @@ function modelHtml(kind) {
   if (kind === 'tph') return tphModel();
   if (kind === 'ptm') return ptmModel();
   if (kind === 'acel') return acelModel({ link: sim.link.snapshot() });
+  if (kind === 'cxsb') return cxsbModel();
+  if (kind === 'ccg') return ccgModel({ link: sim.link.snapshot() });
   if (kind === 'refres') {
     return refResModel({ link: sim.link.snapshot() });
   }
@@ -801,6 +803,14 @@ function openTphModel() {
 
 function openAcelModel() {
   openModel('acel', '典型模型 · ACE-Lite inbound 一致性信号');
+}
+
+function openCxsbModel() {
+  openModel('cxsb', '典型模型 · CXS.B 接口');
+}
+
+function openCcgModel() {
+  openModel('ccg', '典型模型 · CCG CXL / CCIX 网关架构');
 }
 
 function openPtmModel() {
@@ -1742,6 +1752,8 @@ modelMenuList.addEventListener('click', (e) => {
     n2mc: openN2McModel,
     tph: openTphModel,
     acel: openAcelModel,
+    cxsb: openCxsbModel,
+    ccg: openCcgModel,
     ptm: openPtmModel,
     refres: openRefResModel,
     phyclk: openPhyClockModel,

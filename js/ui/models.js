@@ -4472,6 +4472,240 @@ export function acelModel(ctx = {}) {
       PCIe / CXL 侧的事务需要经过桥接或一致性网关翻译，具体映射由 SoC 设计决定。</p>`;
 }
 
+/* ---------- CXS.B：AMBA CXS Issue B 接口 ---------- */
+
+const CXSB_BG = [
+  ['定位', 'CXS 是 AMBA 定义的点对点流式接口，把 CHI 的包从 mesh 搬到 IO 控制器（PCIe / CXL / CCIX）'],
+  ['四个数据通道', 'REQ / SNP / RSP / DAT，与 CHI 的四类通道一一对应，方向可按集成方式配置'],
+  ['流控', 'credit-based：发送前消耗 credit，接收方处理完再归还；credit 用尽即反压'],
+  ['多协议流', '同一接口可承载 CXL.io / CXL.cache / CXL.mem（以及 CCIX），用 protocol ID 区分'],
+  ['包合并', '多个小包可以合并到一次宽传输里，减少握手次数、提高有效带宽'],
+  ['不做事', '不路由、不产生 snoop、不定义 cache 状态；这些仍由 CHI 与 mesh 决定'],
+];
+
+const CXSB_CHANNELS = [
+  ['REQ', '请求：内存读 / 写、配置、消息', 'valid / ready / data、protocol ID、源 NodeID', 'mesh → 控制器（或按配置反向）'],
+  ['SNP', '一致性 snoop', '地址、snoop 类型、目标 NodeID', '控制器 → mesh（设备缓存主机内存时）'],
+  ['RSP', '完成与响应', '响应码、状态', '与 REQ 配对返回'],
+  ['DAT', '数据与字节使能', 'data、byte enable、last', '读数据 / 写数据，可多 beat'],
+  ['CREDIT', '信用归还', '每通道独立计数', '发送方有 credit 才能发包，收到归还后才能继续'],
+];
+
+const CXSB_LIMITS = [
+  ['只承载包、不做路由', '目标由 CHI 的 NodeID 决定，CXS 只是“管道”；路由与一致性点在 mesh 里'],
+  ['credit 是硬约束', 'credit 用尽时该通道停流；是否按流独立划分由配置决定，划分不当会出现流之间互相饿死'],
+  ['不替代 PCIe / CXL 链路层', 'PCS / PMA、flit、LTSSM、重传都在控制器与 PHY 侧，CXS 不参与'],
+  ['保持 CHI 语义', '排序、PoC / PoS、snoop 语义在 CXS 上不变，只是传输形态从并行 CHI 变成流式包'],
+  ['协议 ID 与流配置', '由固件 / 驱动初始化时配置；配错 protocol ID 会让 CXL.io 与 cache / mem 走错通道'],
+];
+
+function cxsbArchSvg() {
+  const rows = [
+    ['REQ', 'valid / ready / data · protocol ID · 源 NodeID', '#38bdf8'],
+    ['SNP', '地址 · snoop 类型 · 目标 NodeID', '#fbbf24'],
+    ['RSP', '响应码 · 状态', '#a78bfa'],
+    ['DAT', 'data · byte enable · last', '#34d399'],
+    ['CREDIT', '每通道独立计数，接收方归还', '#94a3b8'],
+  ];
+  const y0 = 68;
+  const step = 38;
+  const x1 = 168;
+  const x2 = 552;
+  const parts = rows.map(([name, desc, color], i) => {
+    const y = y0 + i * step;
+    const dash = name === 'CREDIT' ? 'stroke-dasharray="6 4"' : '';
+    return `<g class="arch-link" data-arch="cxsb-${name.toLowerCase()}" role="button" tabindex="0" aria-label="${name} 通道">
+      <rect x="${x1}" y="${y - 12}" width="${x2 - x1}" height="24" fill="transparent"/>
+      <line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${color}" stroke-width="1.3" ${dash}/>
+      <polygon points="${x2},${y} ${x2 - 8},${y - 4} ${x2 - 8},${y + 4}" fill="${color}"/>
+      <polygon points="${x1},${y} ${x1 + 8},${y - 4} ${x1 + 8},${y + 4}" fill="${color}"/>
+    </g>
+    <text class="arch-label" x="${(x1 + x2) / 2}" y="${y - 7}" text-anchor="middle" style="fill:${color}">${name} · ${desc}</text>`;
+  }).join('');
+  return `<svg class="model-svg" viewBox="0 0 720 330" xmlns="http://www.w3.org/2000/svg">
+    ${modelBox(20, 54, 128, 192, 'CMN / CHI Mesh', 'RN-F · HN-F · SN-F', '#38bdf8', 'cxsb-mesh')}
+    ${modelBox(572, 54, 128, 192, 'CXL / CCIX 控制器', 'io / cache / mem', '#a78bfa', 'cxsb-ctrl')}
+    ${parts}
+    <text class="arch-note" x="10" y="280">CXS.B 是点对点流式接口：每条通道都是 valid / ready 握手 + 数据，credit 控制发送节奏，协议 ID 区分 CXL.io / cache / mem。</text>
+    <text class="arch-note" x="10" y="298">四个数据通道与 CHI 的四类通道一一对应；CXS 只改变传输形态，不改变 CHI 的排序与一致性语义。</text>
+    <text class="arch-note" x="10" y="316">真实信号命名与数据宽度随集成形态配置；图中给出的是通道与字段的作用模型。</text>
+  </svg>`;
+}
+
+function cxsbFlowSvg() {
+  const lanes = [96, 264, 436, 620];
+  const labels = ['CHI Mesh', 'CXS.B 端口', 'CXL 控制器', 'CXL 设备 / 链路'];
+  const steps = [
+    [60, 0, 1, '#38bdf8', '① REQ 包（protocol ID = CXL.mem）'],
+    [100, 1, 2, '#38bdf8', '② 合并 / 排队后交给控制器'],
+    [140, 2, 3, '#22d3ee', '③ 翻译成 CXL.mem 包经链路发出'],
+    [180, 3, 2, '#34d399', '④ 完成数据返回控制器'],
+    [220, 2, 1, '#34d399', '⑤ 数据沿 DAT 通道回 CXS'],
+    [260, 1, 0, '#34d399', '⑥ 回给 mesh，归还 credit'],
+  ];
+  const mk = ([y, from, to, color, label]) => {
+    const dir = to > from ? 1 : -1;
+    const a = lanes[from];
+    const b = lanes[to];
+    return `<line x1="${a}" y1="${y}" x2="${b}" y2="${y}" stroke="${color}" stroke-width="1.3"/>
+      <polygon points="${b},${y} ${b - 7 * dir},${y - 3.5} ${b - 7 * dir},${y + 3.5}" fill="${color}"/>
+      <text class="arch-label" x="${(a + b) / 2}" y="${y - 7}" text-anchor="middle" style="fill:${color}">${label}</text>`;
+  };
+  return `<svg class="model-svg" viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg">
+    ${lanes.map((x, i) => `<line x1="${x}" y1="34" x2="${x}" y2="282" stroke="#22314c" stroke-dasharray="4 4"/>
+      <rect x="${x - 62}" y="14" width="124" height="20" rx="6" fill="#0c1729" stroke="#2b4162"/>
+      <text class="blk-title" x="${x}" y="28" text-anchor="middle" style="font-size:10px">${labels[i]}</text>`).join('')}
+    ${steps.map(mk).join('')}
+    <text class="arch-note" x="10" y="296">每一步发送都要先有 credit；返回数据到达后 credit 才归还，因此 credit 决定了能同时在途多少事务。</text>
+  </svg>`;
+}
+
+/** CXS.B 接口模型：CHI mesh 到 CXL / CCIX 控制器的流式接口。 */
+export function cxsbModel() {
+  return `<div class="model-head">
+      <span class="model-badge">CXS.B · AMBA CXS Issue B 接口</span>
+      REQ / SNP / RSP / DAT 四通道 + credit · 多协议流 · 点对点流式接口
+    </div>
+
+    ${sect('通道与信号', '五个通道：REQ / SNP / RSP / DAT 承载 CHI 包，CREDIT 通道归还信用；每条通道都是 valid / ready 握手')}
+    ${cxsbArchSvg()}
+
+    ${sect('技术背景', 'CXS 是 CHI 到 IO 控制器的“换算器 + 管道”：把并行 CHI 变成可配置宽度的流式包')}
+    ${stateTable(['主题', '说明'], CXSB_BG)}
+    <p class="hint">与直接用并行 CHI 相比，CXS 的价值在于：引脚数可控（可配数据宽度）、多个包合并到一次传输、
+      以及用 protocol ID 在同一接口上复用 CXL.io / cache / mem 三种流；代价是多一层包格式与 credit 流控。</p>
+
+    ${sect('通道承载与字段', '每个通道承载哪类包、关键字段是什么、方向如何')}
+    ${stateTable(['通道', '承载内容', '关键字段', '方向'], CXSB_CHANNELS)}
+
+    ${sect('一次 CXL.mem 读经过 CXS.B', 'mesh 侧请求 → REQ 通道 → 控制器 → 链路；数据沿 DAT 通道回来并归还 credit')}
+    ${demo(cxsbFlowSvg(), '六步：REQ 包带 protocol ID 进 CXS.B → 合并 / 排队 → 控制器翻译成 CXL.mem 包 → 数据返回 → DAT 通道回 mesh → 归还 credit。', [
+    '<i class="sw blue"></i>①–② 发送端：先确认 REQ 通道有 credit，再发带 protocol ID 的包；多个小包可合并到一次传输。',
+    '<i class="sw amber"></i>③ 控制器：把 CXS 包翻译成 CXL.mem 包，经链路层与 PHY 发出，这一步与 CXS 无关。',
+    '<i class="sw green"></i>④–⑥ 接收端：数据沿 DAT 通道回 mesh，接收方归还 credit，发送方才恢复发送。',
+    '反压：credit 用尽时该通道停流，不会丢包；其它通道是否继续走取决于 credit 与缓冲是否按流划分。',
+  ])}
+
+    ${sect('边界与约束', 'CXS 只负责搬包与流控，不参与路由、一致性决策与链路训练')}
+    ${stateTable(['约束', '说明'], CXSB_LIMITS)}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有实现 CXS 通道、credit 流控或包合并，也不重放 CXS 事务；模型只解释通道、字段与流控的作用。
+      CXS 的具体数据宽度、包合并规则、协议 ID 编码与 credit 划分属于 SoC 集成配置，不同 issue / 实现存在差异；
+      与 CXS over CXL、CCG 网关两个模型对照看，可以分清“接口”（CXS.B）、“协议映射”（CXS over CXL）与“网关内部实现”（CCG）。</p>`;
+}
+
+/* ---------- CCG：CXL / CCIX 网关 ---------- */
+
+const CCG_BLOCKS = [
+  ['CXS.B 端口', '接 CMN mesh，承载 CHI 的 REQ / SNP / RSP / DAT 包与 credit', '多协议流：CXL.io / cache / mem / CCIX 用 protocol ID 区分'],
+  ['协议桥', 'CHI ↔ CXL / CCIX 事务翻译：地址翻译、包格式、排序', 'CXL.io 映射到 PCIe TLP；cache / mem 映射到 CXL 通道'],
+  ['DCOH', '设备一致性代理：记录设备缓存行，向 HN-F 发起 / 接收 snoop', 'CXL.cache 场景的核心，保证设备缓存与主机一致'],
+  ['HDM Decoder', '把设备内存按窗口映射进主机物理地址空间，支持 interleave', 'CXL.mem 场景：主机访问设备内存的地址边界'],
+  ['信用 / 缓冲', '按协议流独立的 credit、缓冲与反压', '某条流拥塞不会阻塞其它流（隔离队头阻塞）'],
+  ['CXL / PCIe 控制器', 'CXL.io 枚举（DVSEC）、cache / mem 通道、flit、重传', 'Non-Flit / 68B / 256B Flit 由协商决定'],
+  ['PHY', 'PIPE 接 SerDes，Gen5 / Gen6，宽度可配（x16 等）', 'LTSSM 训练与均衡在 PHY 侧完成'],
+  ['Sideband / DVSEC', 'CXL Link Cap / Control、AER / DPC、管理', '枚举与使能 CXL.cache / mem 的入口'],
+];
+
+const CCG_PATHS = [
+  ['CXL.io', 'PCIe TLP：配置、MMIO、DMA', '按 PCIe 规则处理：枚举 DVSEC、分配 BAR、TLP 转发', '主机与设备的发现、配置、寄存器访问'],
+  ['CXL.cache', '设备侧 Req / 主机侧 snoop', 'DCOH 代理设备侧一致性，向 HN-F 取数 / 发 snoop', '设备缓存主机内存（加速器直取）'],
+  ['CXL.mem', '主机访问设备内存', 'HDM Decoder 判定窗口，转成设备侧读写', '主机把设备内存当本地 NUMA 节点'],
+  ['CCIX', '与 CXL.cache / mem 同类的事务', '协议桥按 CCIX 编码翻译', '早期加速器 / 芯片到芯片方案'],
+];
+
+const CCG_TOPOS = [
+  ['Host RC + CCG ↔ 端点', '直连一颗 CXL 设备（Type 1 / 2 / 3）', '无 Switch，延迟最低；两侧都要支持 CXL'],
+  ['Host RC + CCG ↔ Switch ↔ 多设备', 'CXL 2.0 Switch 扇出，支持多设备与池化', 'Switch 不终结一致性：snoop 仍由 Home 决定'],
+  ['Type 2 设备侧 CCG', '设备把 CXL.cache 请求接到本地 mesh', '与 N2 multi-chip 的 CML 不同：这里是 IO 级一致性'],
+  ['一颗 CCG 同时服务 cache 与 mem', '同一网关处理两个方向的一致性', '两个方向最终都经过 Home（HN-F）'],
+];
+
+const CCG_LIMITS = [
+  ['一致性点不变', 'CCG 只把 IO 级一致性问题翻译成 CHI；Home 仍是 HN-F，CCG 不新增一致性点'],
+  ['排序规则', 'CXL.io 与 cache / mem 的排序按 CXL 规则，与纯 PCIe 的 ordering 并不完全相同'],
+  ['DCOH 状态', '设备缓存行的跟踪在 DCOH；设备 FLR / 掉线时要清空对应状态，否则会残留脏副本'],
+  ['HDM 窗口', 'HDM Decoder 窗口在枚举阶段配置；改窗口要先停 cache / mem，再重新映射'],
+  ['链路前提', 'CXL 模式建立在 LTSSM 进入 L0 之上；训练失败只能退回 PCIe 功能'],
+  ['性能', '跨 CXL 的一致性延迟 = CXS + CCG + 链路 + 设备 mesh，比本地 DDR 高一个量级'],
+];
+
+function ccgArchSvg() {
+  return `<svg class="model-svg" viewBox="0 0 720 330" xmlns="http://www.w3.org/2000/svg">
+    ${modelBox(10, 150, 116, 48, 'CMN Mesh', 'RN-F · HN-F · SLC', '#38bdf8', 'ccg-mesh')}
+    <rect x="138" y="30" width="374" height="216" rx="12" fill="rgba(167,139,250,0.05)" stroke="#2b4162" stroke-dasharray="7 5"/>
+    <text class="arch-note" x="148" y="46">CCG · CXL / CCIX Gateway</text>
+
+    ${modelBox(150, 60, 96, 48, 'DCOH', '设备一致性代理', '#34d399', 'ccg-dcoh')}
+    ${modelBox(258, 60, 112, 48, 'HDM Decoder', '内存窗口 / interleave', '#34d399', 'ccg-hdm')}
+    ${modelBox(382, 60, 112, 48, '信用 / 缓冲', '按流隔离', '#fbbf24', 'ccg-credit')}
+
+    ${modelBox(150, 150, 96, 48, 'CXS.B 端口', 'CHI 四通道', '#22d3ee', 'ccg-cxsb')}
+    ${modelBox(258, 150, 112, 48, '协议桥', 'CHI ↔ CXL / CCIX', '#a78bfa', 'ccg-bridge')}
+    ${modelBox(382, 150, 112, 48, 'CXL 控制器', 'io / cache / mem', '#a78bfa', 'ccg-ctrl')}
+
+    ${modelBox(526, 150, 70, 48, 'PHY', 'x16 SerDes', '#22d3ee', 'ccg-phy')}
+    ${modelBox(610, 150, 100, 48, 'CXL 设备', 'Type 1 / 2 / 3', '#38bdf8', 'ccg-dev')}
+
+    <line x1="198" y1="108" x2="198" y2="150" stroke="#34d399" stroke-width="1.1" stroke-dasharray="4 3"/>
+    <line x1="314" y1="108" x2="314" y2="150" stroke="#34d399" stroke-width="1.1" stroke-dasharray="4 3"/>
+    <line x1="438" y1="108" x2="438" y2="150" stroke="#fbbf24" stroke-width="1.1" stroke-dasharray="4 3"/>
+
+    <line x1="126" y1="174" x2="150" y2="174" stroke="#22d3ee" stroke-width="1.3"/>
+    <polygon points="148,174 140,170 140,178" fill="#22d3ee"/>
+    <line x1="246" y1="174" x2="258" y2="174" stroke="#22d3ee" stroke-width="1.3"/>
+    <line x1="370" y1="174" x2="382" y2="174" stroke="#a78bfa" stroke-width="1.3"/>
+    <line x1="494" y1="174" x2="526" y2="174" stroke="#22d3ee" stroke-width="1.3"/>
+    <polygon points="524,174 516,170 516,178" fill="#22d3ee"/>
+    <line x1="596" y1="174" x2="610" y2="174" stroke="#22d3ee" stroke-width="1.3"/>
+    <polygon points="608,174 600,170 600,178" fill="#22d3ee"/>
+
+    <text class="arch-label" x="360" y="218" text-anchor="middle" style="fill:#94a3b8">CHI 包 ↔ CXL / CCIX 事务 ↔ PCIe TLP</text>
+
+    <text class="arch-note" x="10" y="272">数据面：mesh 侧请求经 CXS.B 进入协议桥 → CXL 控制器 → PHY；CXL.io 走同一网关但按 PCIe TLP 处理。</text>
+    <text class="arch-note" x="10" y="290">DCOH 处理 CXL.cache：跟踪设备缓存行并向 mesh 发 snoop；HDM Decoder 决定主机可见的设备内存窗口。</text>
+    <text class="arch-note" x="10" y="308">CCG 只是 CHI 与 CXL / CCIX 的翻译网关，不改变 CHI 的一致性语义；链路层（flit / 重传）与 PHY 在右侧负责。</text>
+  </svg>`;
+}
+
+/** CCG 网关模型：CXL / CCIX Gateway 的系统架构与一致性分工。 */
+export function ccgModel(ctx = {}) {
+  const link = ctx.link || {};
+  const gen = link.gen ?? 5;
+  const width = link.width ?? 16;
+  return `<div class="model-head">
+      <span class="model-badge">CCG · CXL / CCIX Gateway 系统架构</span>
+      CMN mesh ↔ CXS.B ↔ 协议桥（DCOH / HDM）↔ CXL 控制器 ↔ PHY
+    </div>
+
+    ${sect('参考架构', 'CCG 位于 mesh 与 CXL / CCIX 链路之间：左侧接 CXS.B，右侧接控制器与 PHY，内部由协议桥、DCOH、HDM Decoder 分工')}
+    ${ccgArchSvg()}
+
+    ${sect('功能块', '每个模块只负责一件事：翻译、代理一致性、判定地址窗口、或管理流控')}
+    ${stateTable(['模块', '职责', '关键点'], CCG_BLOCKS)}
+
+    ${sect('三条协议路径', 'CXL.io / CXL.cache / CXL.mem 走同一个 CCG，但翻译规则与一致性分工完全不同')}
+    ${stateTable(['协议', '入口事务', 'CCG 做什么', '典型用途'], CCG_PATHS)}
+
+    ${sect('常见拓扑', 'CCG 可以在主机侧，也可以在设备侧；拓扑决定一致性路径的长度')}
+    ${stateTable(['拓扑', '形态', '要点'], CCG_TOPOS)}
+
+    ${sect('约束与性能', 'CCG 不改变一致性点，但会决定跨 CXL 的延迟与可配置边界')}
+    ${stateTable(['约束', '说明'], CCG_LIMITS)}
+    ${formula([
+      'T_CXL = T_CXS + T_CCG + T_link + T_dev_mesh',
+      'T_CCG = 协议桥翻译 + DCOH 查询 + 排序 / 缓冲',
+      'CXL.cache 收益 = 设备命中主机内存时省掉一次主机侧内存访问',
+      'CXL.mem 收益 = 主机获得额外内存容量与带宽，代价是跨链路延迟',
+    ], '当前链路配置 Gen' + gen + ' ×' + width + '：通道速率与 flit 模式决定 T_link，CCG 内部延迟与 DCOH 命中率决定一致性开销；两者叠加才是应用看到的跨 CXL 延迟。')}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有实现 CCG、DCOH、HDM Decoder 或 CXL.cache / mem 通道，也不重放 CXL 事务；模型只解释网关结构、协议分工与约束。
+      DCOH 的目录容量、HDM 窗口粒度、信用划分与 Switch 支持程度都属于具体实现；拿它和 CXS.B 接口、CXS over CXL 模型一起看，
+      可以分清接口（怎么搬包）、协议映射（包怎么翻译）与网关实现（谁来代理一致性）。</p>`;
+}
+
 /* ---------- 架构方块说明：点击方块弹出公式与物理含义 ---------- */
 
 const ARCH_INFO = {
@@ -6007,6 +6241,182 @@ const ARCH_INFO = {
       ],
       meaning: '只有脏行（或被要求回数据）时才用 CD；干净行只回 CR，可以省掉一整次数据传输。',
       value: 'snoop 数据',
+    },
+  },
+  cxsb: {
+    'cxsb-mesh': {
+      title: 'CMN / CHI Mesh（CXS.B 发送侧）',
+      kind: '硬件',
+      io: 'CHI ↔ CXS.B',
+      formula: [
+        'REQ / SNP / RSP / DAT 四类包源',
+        '目标由 NodeID 决定，CXS 不做路由',
+        '每类通道有独立的 credit 计数',
+      ],
+      meaning: 'mesh 是路由与一致性决策的地方；CXS.B 只是把已经决定好方向的包搬到控制器，出网前先确认这条通道有 credit。',
+      value: 'CHI 源',
+    },
+    'cxsb-ctrl': {
+      title: 'CXL / CCIX 控制器（CXS.B 接收侧）',
+      kind: '硬件',
+      io: 'CXS.B ↔ 链路',
+      formula: [
+        '按 protocol ID 把包分到 CXL.io / cache / mem 或 CCIX',
+        '完成地址与格式翻译后交给 CXL / PCIe 协议层',
+        '译码失败或流未配置 → 包被丢弃 / 报错',
+      ],
+      meaning: '控制器是 CXS 的终点也是协议翻译点；它不认识 CHI 的一致性语义，只处理 CXL / CCIX 事务。',
+      value: '控制器',
+    },
+    'cxsb-req': {
+      title: 'REQ 通道 · 请求',
+      kind: '协议',
+      io: 'mesh → 控制器',
+      formula: [
+        'valid / ready 握手，data 可多 beat',
+        '字段：protocol ID、源 NodeID、事务类型',
+        '发送前消耗 credit，处理完才归还',
+      ],
+      meaning: '内存读写、配置与消息都走 REQ；包可以合并，多个小请求放在一次宽传输里，减少握手开销。',
+      value: '请求',
+    },
+    'cxsb-snp': {
+      title: 'SNP 通道 · 一致性 snoop',
+      kind: '协议',
+      io: '控制器 → mesh',
+      formula: [
+        '内容：行地址 + snoop 类型 + 目标 NodeID',
+        '设备缓存主机内存时，主机经此通道发 snoop',
+        '语义与 CHI SNP 完全一致',
+      ],
+      meaning: 'SNP 是 CXS 上唯一承载一致性动作的通道；它不产生 snoop，只是把 CXL.cache 侧的 snoop 送进 mesh。',
+      value: 'snoop',
+    },
+    'cxsb-rsp': {
+      title: 'RSP 通道 · 响应',
+      kind: '协议',
+      io: '双向',
+      formula: ['响应码 / 状态', '与 REQ、SNP 配对返回'],
+      meaning: '响应可能来自设备、snoop 结果或链路错误；它不携带数据，数据走 DAT。',
+      value: '响应',
+    },
+    'cxsb-dat': {
+      title: 'DAT 通道 · 数据',
+      kind: '协议',
+      io: '双向',
+      formula: ['data + byte enable + last', '可多 beat，带宽由数据宽度与合并率决定'],
+      meaning: '数据通道的利用率取决于包合并与 credit 供给；小包多时合并率高，吞吐才接近理论值。',
+      value: '数据',
+    },
+    'cxsb-credit': {
+      title: 'CREDIT 通道 · 流控',
+      kind: '协议',
+      io: '接收方 → 发送方',
+      formula: ['每通道独立 credit', '发送消耗、接收归还', 'credit = 0 时该通道停流'],
+      meaning: 'credit 把“发多快”交给接收方决定：接收方缓冲满就不归还，发送方自然停流，不会丢包。',
+      value: '流控',
+    },
+  },
+  ccg: {
+    'ccg-mesh': {
+      title: 'CMN Mesh（CCG 左侧）',
+      kind: '硬件',
+      io: 'CHI ↔ CCG',
+      formula: ['HN-F 是 Home，负责排序与 snoop', 'RN-F 发起请求', 'SLC / DDR 由本端管理'],
+      meaning: 'CCG 不替代 Home：所有跨 CXL 的一致性仍由 HN-F 裁决，CCG 只是把 IO 侧的问题翻译进来。',
+      value: 'Home 所在',
+    },
+    'ccg-dcoh': {
+      title: 'DCOH · 设备一致性代理',
+      kind: '硬件',
+      io: 'CXL.cache ↔ mesh',
+      formula: [
+        '记录设备缓存了哪些主机行',
+        '设备发 Req → 转成 CHI 请求交给 HN-F',
+        '主机需要失效 / 取数 → 由 DCOH 转成 CXL snoop',
+      ],
+      meaning: 'CXL.cache 的一致性靠 DCOH 代理：设备不理解 CHI，DCOH 把设备的请求与主机的 snoop 双向翻译。',
+      value: 'CXL.cache 核心',
+    },
+    'ccg-hdm': {
+      title: 'HDM Decoder · 内存窗口',
+      kind: '硬件',
+      io: '主机地址 ↔ 设备内存',
+      formula: [
+        '把设备内存映射进主机物理地址空间',
+        '支持 interleave 与多个 HDM 窗口',
+        '读写按窗口路由到设备内存',
+      ],
+      meaning: 'CXL.mem 的前提：主机先通过 HDM Decoder 把设备内存“变成”自己地址空间的一段，之后才能当本地 NUMA 节点访问。',
+      value: '地址映射',
+    },
+    'ccg-credit': {
+      title: '信用 / 缓冲',
+      kind: '硬件',
+      io: '各协议流之间',
+      formula: [
+        '按协议流独立的 credit 与缓冲',
+        '某条流拥塞时其它流仍可前进',
+        '缓冲深度决定能同时在途多少事务',
+      ],
+      meaning: '如果所有流共享同一缓冲，慢流会把快流堵死（队头阻塞）；按流划分是多协议共存的常见做法。',
+      value: '隔离',
+    },
+    'ccg-cxsb': {
+      title: 'CXS.B 端口',
+      kind: '协议',
+      io: 'CHI ↔ CCG',
+      formula: [
+        '承载 CHI 的 REQ / SNP / RSP / DAT 四通道',
+        'protocol ID 区分 CXL.io / cache / mem / CCIX',
+        'credit 流控，credit 用尽停流',
+      ],
+      meaning: 'CCG 与 mesh 的接口就是 CXS.B：它把 CHI 的并行通道变成可配置宽度的流式包。',
+      value: 'CHI 入口',
+    },
+    'ccg-bridge': {
+      title: '协议桥 · CHI ↔ CXL / CCIX',
+      kind: '硬件',
+      io: 'CXS.B ↔ CXL 控制器',
+      formula: [
+        'CHI REQ/SNP/RSP/DAT ↔ CXL.io TLP / CXL.cache / CXL.mem',
+        '地址翻译与协议 ID 映射',
+        '按 CXL 规则处理排序',
+      ],
+      meaning: '协议桥是 CCG 的“翻译中心”：进来的是 CHI 包，出去的是 CXL / CCIX 事务，语义在这层对齐。',
+      value: '翻译',
+    },
+    'ccg-ctrl': {
+      title: 'CXL / PCIe 控制器',
+      kind: '硬件',
+      io: '协议层 ↔ PHY',
+      formula: [
+        'CXL.io 枚举（DVSEC）与 TLP 收发',
+        'CXL.cache / mem 通道与 Flit（68B / 256B）',
+        '链路层重传与流控',
+      ],
+      meaning: '控制器负责 CXL 协议层与链路层：Flit、FEC / CRC、重传、credit 都在这里，CXS 不参与。',
+      value: '协议 / 链路层',
+    },
+    'ccg-phy': {
+      title: 'PHY · PCIe / CXL SerDes',
+      kind: '电气',
+      io: '控制器 ↔ 链路',
+      formula: ['PIPE 接口接 SerDes', 'Gen5 32 GT/s、Gen6 64 GT/s（PAM4）', 'LTSSM 训练与均衡'],
+      meaning: 'PHY 与普通 PCIe 相同：CXL 只是复用了 PCIe 的物理层，用协商决定走 PCIe 还是 CXL 协议。',
+      value: 'x16 SerDes',
+    },
+    'ccg-dev': {
+      title: 'CXL 设备（Type 1 / 2 / 3）',
+      kind: '设备',
+      io: '链路 ↔ 设备内部',
+      formula: [
+        'Type 1：CXL.io + CXL.cache（加速器）',
+        'Type 2：加 CXL.mem，可被主机直接访问内存',
+        'Type 3：CXL.io + CXL.mem（内存扩展）',
+      ],
+      meaning: '不同 Type 决定哪几条协议路径被启用；CCG 侧要相应打开 cache / mem 并配置 DCOH、HDM。',
+      value: '端点',
     },
   },
   mctp: {

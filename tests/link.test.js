@@ -593,11 +593,13 @@ test('CXS.B 接口模型：四通道与 credit 流控', () => {
 
 test('CCG 网关模型：DCOH / HDM 与三条协议路径', () => {
   const html = ccgModel({ link: { gen: 5, width: 16 } });
-  for (const text of ['CCG', 'DCOH', 'HDM Decoder', 'CXL.io', 'CXL.cache', 'CXL.mem',
-    'Type 1 / 2 / 3', 'Switch', 'T_CXL', 'T_CCG', 'CXS.B', 'flit']) {
+  for (const text of ['CCG', 'Coherent Gateway', 'DCOH', 'HDM Decoder', 'CXL.io', 'CXL.cache', 'CXL.mem',
+    'Type 1 / 2 / 3', 'Switch', 'T_CXL', 'T_CCG', 'CXS.B', 'flit',
+    'CHI Protocol Bridge', 'Transaction Layer', 'Upper Data Link Layer（ULL）',
+    'Lower Data Link Layer（LLL）', 'ARB / MUX', 'Logical PHY', 'SerDes', 'Arm CMN']) {
     assert.ok(html.includes(text), `CCG 模型缺少 ${text}`);
   }
-  for (const key of ['ccg-mesh', 'ccg-dcoh', 'ccg-hdm', 'ccg-credit', 'ccg-cxsb', 'ccg-bridge', 'ccg-ctrl', 'ccg-phy', 'ccg-dev']) {
+  for (const key of ['ccg-mesh', 'ccg-chi', 'ccg-tl', 'ccg-ull', 'ccg-cxsb', 'ccg-lll', 'ccg-arb', 'ccg-lphy', 'ccg-serdes']) {
     assert.ok(html.includes(`data-arch="${key}"`), `${key} 方块应可点击`);
     assert.ok(archInfo('ccg', key, {}, null), `${key} 浮窗缺失`);
   }

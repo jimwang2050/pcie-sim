@@ -222,7 +222,22 @@
 
     <article class="release">
       <div class="card">
-        <div class="meta"><time datetime="2026-12-18">2026-12-18</time><span class="ver">当前</span></div>
+        <div class="meta"><time datetime="2026-12-19">2026-12-19</time><span class="ver">当前</span></div>
+        <h3>CCG 分层架构细化</h3>
+        <p class="lead">按 Coherent Gateway 的实际分层重画 CCG 框图：CCG 与 CXL Controller 以 CXS.B 为界，ULL / LLL 分属两侧。</p>
+        <ul>
+          <li><span class="tag chg">调整</span>CCG 框图改为纵向分层：Arm CMN（CHI Mesh）→ CCG（CHI Protocol Bridge → Transaction Layer → Upper Data Link Layer ULL）→ AMBA CXS.B Interface → CXL Controller（Lower Data Link Layer LLL → ARB / MUX → Logical PHY）→ SerDes，右侧配三段分层说明。</li>
+          <li><span class="tag chg">调整</span>新增「分层职责」表：八层各自所在位置、职责与关键点；DCOH / HDM Decoder 明确归入 Transaction Layer。</li>
+          <li><span class="tag new">新增</span>9 个分层浮窗（ccg-chi / ccg-tl / ccg-ull / ccg-cxsb / ccg-lll / ccg-arb / ccg-lphy / ccg-serdes 等）；T_CCG 与 T_link 公式按分层拆开。</li>
+          <li><span class="tag fix">修正</span>CXS.B 的位置：处于 CCG 的 ULL 与 CXL Controller 的 LLL 之间，不是 CCG 内部模块，也不在 mesh 侧。</li>
+          <li><span class="tag test">验证</span>143 项回归通过；23 个模型在 1920 / 2560 / 3840 下无横向溢出，390px 正常。</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="release">
+      <div class="card">
+        <div class="meta"><time datetime="2026-12-18">2026-12-18</time></div>
         <h3>CXS.B 接口与 CCG 网关架构</h3>
         <p class="lead">在「多芯片与一致性」分组补两个专题：CHI 到 CXL / CCIX 的流式接口 CXS.B，以及 CXL / CCIX Gateway 的内部结构与一致性分工。</p>
         <ul>
@@ -409,7 +424,7 @@
 </main>
 
 <footer>
-  记录范围：<code>main</code> 分支已发布的功能与行为变更 · 最近更新 2026-12-18 · 在线演示
+  记录范围：<code>main</code> 分支已发布的功能与行为变更 · 最近更新 2026-12-19 · 在线演示
   <a href="https://jimwang2050.github.io/pcie-sim/">jimwang2050.github.io/pcie-sim</a>
 </footer>
 

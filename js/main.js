@@ -34,7 +34,7 @@ import { eyeSvg, pam4UiSvg } from './ui/eye.js';
 import { GEN_RATE } from './core/packet.js';
 import {
   eqModel, cdrModel, pllModel, refResModel, phyClockModel, genModel, pmModel, rasModel, orderingModel,
-  doeModel, ideModel, tdispModel, mctpModel, cxsModel, cxsbModel, ccgModel, n2mcModel, acelModel, tphModel, ptmModel, archInfo,
+  doeModel, ideModel, tdispModel, mctpModel, cxsModel, cxsbModel, ccgModel, n2mcModel, acelModel, tphModel, ptmModel, k4kModel, archInfo,
   L_STATE_ROWS, D_DEF, P_DEF, PM_LAYERS,
 } from './ui/models.js';
 import { renderCfgLayout, renderCfgFieldDetail } from './ui/cfg_layout.js';
@@ -564,6 +564,7 @@ function modelHtml(kind) {
   if (kind === 'acel') return acelModel({ link: sim.link.snapshot() });
   if (kind === 'cxsb') return cxsbModel();
   if (kind === 'ccg') return ccgModel({ link: sim.link.snapshot() });
+  if (kind === 'k4k') return k4kModel({ link: sim.link.snapshot() });
   if (kind === 'refres') {
     return refResModel({ link: sim.link.snapshot() });
   }
@@ -811,6 +812,10 @@ function openCxsbModel() {
 
 function openCcgModel() {
   openModel('ccg', '典型模型 · CCG CXL / CCIX 网关架构');
+}
+
+function openK4kModel() {
+  openModel('k4k', '典型模型 · 4 KB 边界约束');
 }
 
 function openPtmModel() {
@@ -1754,6 +1759,7 @@ modelMenuList.addEventListener('click', (e) => {
     acel: openAcelModel,
     cxsb: openCxsbModel,
     ccg: openCcgModel,
+    k4k: openK4kModel,
     ptm: openPtmModel,
     refres: openRefResModel,
     phyclk: openPhyClockModel,

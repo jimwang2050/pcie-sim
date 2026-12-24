@@ -4735,6 +4735,114 @@ export function ccgModel(ctx = {}) {
       可以分清接口（怎么搬包）、协议映射（包怎么翻译）与网关实现（谁来代理一致性）。</p>`;
 }
 
+/* ---------- 4 KB 边界约束（4K Boundary） ---------- */
+
+const K4K_WHY = [
+  ['规则本身', '单个 Memory Request TLP 的起始地址与最后一个字节必须落在同一个 4 KB 对齐区间内，PCIe 称为 4 KB Boundary 规则'],
+  ['本质', '不是「长度 ≤ 4 KB」，而是「起始地址[11:0] + 长度 ≤ 4096」；起点落在页内偏移后，剩余可用长度被压缩'],
+  ['为什么是 4 KB', '4 KB 是多数架构的最小页；TLP 不跨页 → 一个 TLP 只对应一个翻译结果，不会出现一页有效、一页无效'],
+  ['谁负责拆', '请求方（驱动 / DMA 引擎 / RC）负责拆分；Switch、桥、Completer 不拆 TLP，也不修正'],
+  ['第二重上限', '单 TLP 长度还受 Max_Payload_Size（128 B–4 KB）限制，4 KB 边界与 MPS 两个上限同时生效'],
+];
+
+const K4K_RULES = [
+  ['PCIe TLP', 'Memory Read / Write、AtomicOp 均不得跨 4 KB；跨界即 Malformed TLP', 'Completer 可回 CA / UR；数据错乱或请求失败'],
+  ['PCIe MPS', 'Length 同时受 MPS 限制（128 B–4 KB）', 'MPS = 4 KB 时仍要求起始 4 KB 对齐'],
+  ['AXI4 / ACE-Lite', 'AXI 规定 burst 不得跨 4 KB', 'inbound 桥遇到跨界请求只能拆多个 burst；ARLEN / AWLEN 在边界处截断'],
+  ['IOMMU / ATS', '翻译粒度是页（最小 4 KB）', '跨界 TLP 需要两个翻译条目：一页无效时整笔请求失败，而不是部分成功'],
+  ['CXL.io', '沿用 PCIe TLP 规则（同为 TLP 语义）', '跨界同样非法；枚举与配置阶段的寄存器访问常按 4 B / 8 B，不受影响'],
+  ['CXL.mem', '无 TLP 长度字段，按 64 B 块访问，但设备内存仍按 4 KB 页组织', 'HDM 窗口边界按页对齐；跨页的访问由对端按页分别处理'],
+  ['NVMe PRP', 'PRP 项按 4 KB 页组织：PRP1 / PRP2 / PRP List', '缓冲区跨页时驱动提前拆 PRP 链，与 4 KB 边界天然配合'],
+  ['驱动 / DMA', '缓冲按 4 KB 对齐可减少拆分个数', '未对齐时一次大传输被切碎，TLP 数与完成开销都增加'],
+];
+
+const K4K_EXAMPLES = [
+  ['0x1F80, 256 B', '0x1F80 + 0x100 = 0x2080 > 0x2000', '拆 2 个：0x1F80 / 128 B + 0x2000 / 128 B'],
+  ['0x0FFC, 8 B', '0x0FFC + 0x8 = 0x1004 > 0x1000', '拆 2 个：0x0FFC / 4 B + 0x1000 / 4 B'],
+  ['0x1000, 4096 B', '0x1000 + 0x1000 = 0x2000，恰好到边界', '合法：1 个 TLP（且 MPS ≥ 4 KB）'],
+  ['0x0F00, 4096 B', '长度合法但起点未对齐，结束落到下一页', '非法：拆 2 个 → 0x0F00 / 256 B + 0x1000 / 3840 B'],
+  ['0x1000, 8192 B', '超过单 TLP 最大长度（1024 DW = 4 KB）', '拆 2 个满页 TLP（各 1024 DW）'],
+];
+
+const K4K_PITFALLS = [
+  ['「4 KB 边界」≠「长度不能超过 4 KB」', '长度可以等于 4 KB，但必须 4 KB 对齐；长度 4 KB 而起点 0x0F00 依然非法'],
+  ['不是 PCIe 独有', 'AXI / ACE-Lite 的 burst 同样不得跨 4 KB；CXL.io 继承 PCIe 规则；NVMe PRP 也按 4 KB 页组织'],
+  ['桥不会帮你拆', 'PCIe 桥按地址转发、不拆 TLP；请求方拆错就是 Malformed TLP，不能指望中间设备兜底'],
+  ['ATS 放大后果', '跨界 TLP 需要两次地址翻译，一页无效时整笔请求失败，重传也无法绕过'],
+  ['原子操作也要守', 'AtomicOp 虽然长度小，但与普通读写遵循同一条 4 KB 规则，地址还需按操作数对齐'],
+  ['对齐收益可量化', '缓冲 4 KB 对齐后，拆分次数从 ceil((offset + len) / 4K) 降为 ceil(len / 4K)'],
+];
+
+function k4kAxisSvg() {
+  const bx = 360;
+  return `<svg class="model-svg" viewBox="0 0 720 366" xmlns="http://www.w3.org/2000/svg">
+    <text class="arch-label" x="210" y="28" text-anchor="middle" style="fill:#94a3b8">Page 1 · 0x1000–0x1FFF</text>
+    <text class="arch-label" x="510" y="28" text-anchor="middle" style="fill:#94a3b8">Page 2 · 0x2000–0x2FFF</text>
+
+    <g class="arch-link" data-arch="k4k-iommu" role="button" tabindex="0" aria-label="4 KB 页与翻译粒度">
+      <rect x="60" y="44" width="300" height="250" rx="10" fill="rgba(56,189,248,0.05)" stroke="#2b4162" stroke-dasharray="7 5"/>
+      <rect x="360" y="44" width="300" height="250" rx="10" fill="rgba(56,189,248,0.05)" stroke="#2b4162" stroke-dasharray="7 5"/>
+    </g>
+    <line x1="${bx}" y1="38" x2="${bx}" y2="302" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="6 4"/>
+    <text class="arch-label" x="${bx}" y="322" text-anchor="middle" style="fill:#fbbf24">4 KB 边界 · 0x2000</text>
+
+    <text class="arch-note" x="60" y="88">① 原始请求：起始 0x1F80、长度 256 B —— 跨过 0x2000，非法</text>
+    <g class="arch-link" data-arch="k4k-req" role="button" tabindex="0" aria-label="请求方拆分">
+      <rect x="250" y="98" width="220" height="34" rx="8" fill="rgba(248,113,113,0.16)" stroke="#f87171" stroke-width="1.4"/>
+    </g>
+    <text class="blk-title" x="360" y="119" text-anchor="middle" style="fill:#fecaca">原始请求 256 B</text>
+    <text class="arch-label" x="372" y="146" style="fill:#f87171">✗ 跨界</text>
+
+    <text class="arch-note" x="60" y="186">② 拆分后：两个 TLP 的起止都在同一页内（各 128 B）</text>
+    <g class="arch-link" data-arch="k4k-tlp" role="button" tabindex="0" aria-label="拆分为两个 TLP">
+      <rect x="250" y="196" width="110" height="34" rx="8" fill="rgba(52,211,153,0.16)" stroke="#34d399" stroke-width="1.4"/>
+      <rect x="360" y="196" width="110" height="34" rx="8" fill="rgba(52,211,153,0.16)" stroke="#34d399" stroke-width="1.4"/>
+    </g>
+    <text class="blk-title" x="305" y="217" text-anchor="middle" style="fill:#bbf7d0">TLP1 · 128 B</text>
+    <text class="blk-title" x="415" y="217" text-anchor="middle" style="fill:#bbf7d0">TLP2 · 128 B</text>
+    <text class="arch-label" x="305" y="250" text-anchor="middle" style="fill:#94a3b8">0x1F80</text>
+    <text class="arch-label" x="415" y="250" text-anchor="middle" style="fill:#94a3b8">0x2000</text>
+
+    <text class="arch-note" x="10" y="340">规则：起始地址[11:0] + 长度 ≤ 4096；拆分数 = ceil((起始地址 mod 4096 + 长度) / 4096)。</text>
+    <text class="arch-note" x="10" y="358">合法上界：0x1000 起、4096 B 的单个 TLP 正好用满一页（仍需 MPS ≥ 4 KB）；起点不对齐则剩余可用长度被压缩。</text>
+  </svg>`;
+}
+
+/** 4 KB 边界约束模型：协议规则、跨环节应用与拆分算法。 */
+export function k4kModel(ctx = {}) {
+  const link = ctx.link || {};
+  const gen = link.gen ?? 5;
+  const width = link.width ?? 16;
+  return `<div class="model-head">
+      <span class="model-badge">4 KB 边界约束 · 4K Boundary</span>
+      单 TLP 不得跨 4 KB · 起始[11:0] + 长度 ≤ 4096 · 拆分数与跨协议对照
+    </div>
+
+    ${sect('规则与本质', '一个 Memory Request TLP 的起止必须落在同一 4 KB 页内；它约束的是「偏移 + 长度」，不是单纯的长度上限')}
+    ${k4kAxisSvg()}
+    ${stateTable(['维度', '说明'], K4K_WHY)}
+
+    ${sect('拆分算法与算例', '每个 TLP 取 min(剩余长度, 4096 − 当前地址 mod 4096, MPS)，然后继续下一段')}
+    ${formula([
+      'max_len = 4096 − (start_addr mod 4096)',
+      'TLP 数 = ceil((start_addr mod 4096 + len) / 4096)',
+      '每个 TLP 长度 = min(剩余长度, 4096 − 当前地址 mod 4096, MPS)',
+      '跨界请求 = Malformed TLP → Completer 可回 CA / UR',
+    ], '拆分有两个上限同时生效：4 KB 边界（地址窗口）与 MPS（单包最大载荷）；实际发送还受 Max_Read_Request_Size 限制。')}
+    ${stateTable(['起始地址, 长度', '边界判断', '结果'], K4K_EXAMPLES)}
+
+    ${sect('跨协议与环节汇总', '同一条 4 KB 规则在 PCIe、AXI / ACE-Lite、IOMMU / ATS、CXL 与上层协议里的不同表现')}
+    ${stateTable(['协议 / 环节', '约束', '后果 / 处理'], K4K_RULES)}
+
+    ${sect('常见误区', '六条最容易踩错的地方')}
+    ${stateTable(['误区', '说明'], K4K_PITFALLS)}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有实现 TLP 拆分或 4 KB 边界检查，也不重放跨页请求；模型只解释规则、拆分算法与跨协议约束。
+      当前链路配置为 Gen${gen} ×${width}，与该规则无关：4 KB 边界是地址层面的约束，与速率、宽度、Flit 模式无关；
+      它在 ACE-Lite inbound 模型中对应「ARLEN / AWLEN 跨 4 KB 拆多个 burst」，可对照查看。</p>`;
+}
+
 /* ---------- 架构方块说明：点击方块弹出公式与物理含义 ---------- */
 
 const ARCH_INFO = {
@@ -6486,6 +6594,68 @@ const ARCH_INFO = {
       ],
       meaning: '如果所有流共享同一缓冲，慢流会把快流堵死（队头阻塞）；按流划分是多协议共存的常见做法。',
       value: '隔离',
+    },
+  },
+  k4k: {
+    'k4k-iommu': {
+      title: '4 KB 页 · IOMMU / ATS 翻译粒度',
+      kind: '约束',
+      io: '地址翻译',
+      formula: [
+        '最小页 4 KB：一个 TLP 只对应一个翻译条目',
+        '跨界 TLP 会需要两个页表项',
+        '一页无效 → 整笔请求失败',
+      ],
+      meaning: '4 KB 边界的根源是页式翻译：把请求限制在一页内，Completer、IOMMU、NVMe PRP 才能用统一的页粒度描述一次访问。',
+      value: '页粒度',
+    },
+    'k4k-req': {
+      title: '请求方 · 负责拆分',
+      kind: '软件 / 硬件',
+      io: '驱动 / DMA 引擎 / RC',
+      formula: [
+        '软件或 DMA 引擎按 4 KB 边界切分请求',
+        '缓冲 4 KB 对齐可减少拆分个数',
+        '桥与 Completer 不拆、也不修正',
+      ],
+      meaning: '拆分责任在请求方：如果发出跨界 TLP，中间设备只会按地址转发，到 Completer 才报 Malformed TLP 或回 CA / UR。',
+      value: '拆分责任',
+    },
+    'k4k-tlp': {
+      title: '拆分后的 TLP',
+      kind: '协议',
+      io: 'TLP 头 Length',
+      formula: [
+        '每个 TLP：起始[11:0] + 长度 ≤ 4096',
+        '长度同时受 MPS 限制（128 B–4 KB）',
+        '拆成多段后各段独立完成、独立排序',
+      ],
+      meaning: '拆分后每个 TLP 各自有自己的 Completion / 响应；这既满足边界规则，也提高了并行度，但完成顺序不再保证与原始请求一致。',
+      value: '合法 TLP',
+    },
+    'k4k-axi': {
+      title: 'AXI4 / ACE-Lite burst',
+      kind: '协议',
+      io: 'AR / AW',
+      formula: [
+        'AXI 规定 burst 不得跨 4 KB',
+        'inbound 桥按边界截断 ARLEN / AWLEN',
+        '一个不跨界 TLP 通常对应一个 burst',
+      ],
+      meaning: 'AXI 与 PCIe 采用同一条 4 KB 规则，因此 ACE-Lite 桥接时多数情况可以 1:1 映射，只有遇到非法跨界请求才需要额外拆 burst。',
+      value: '同一个 4 KB 规则',
+    },
+    'k4k-cxl': {
+      title: 'CXL 与上层协议',
+      kind: '协议',
+      io: 'CXL.io / CXL.mem / NVMe PRP',
+      formula: [
+        'CXL.io：继承 PCIe TLP 规则',
+        'CXL.mem：按 64 B 块访问，但页仍是 4 KB',
+        'NVMe PRP：按 4 KB 页组织 PRP1 / PRP2 / PRP List',
+      ],
+      meaning: '4 KB 边界不是 PCIe 独有：从 TLP、AXI burst 到 NVMe PRP，几乎所有以页为翻译粒度的协议都沿用同一条规则。',
+      value: '跨协议通用',
     },
   },
   mctp: {

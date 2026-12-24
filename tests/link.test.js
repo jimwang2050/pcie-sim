@@ -32,7 +32,7 @@ import { buildFlitGen6 } from '../js/scenarios/flit_gen6.js';
 import { buildEnumeration } from '../js/scenarios/enumeration.js';
 import { interpretEvent } from '../js/core/event_info.js';
 import { inspectorHtml } from '../js/ui/panels.js';
-import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel, cxsbModel, ccgModel, n2mcModel, acelModel, tphModel, ptmModel, pllModel, refResModel, phyClockModel } from '../js/ui/models.js';
+import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel, cxsbModel, ccgModel, n2mcModel, acelModel, tphModel, ptmModel, k4kModel, pllModel, refResModel, phyClockModel } from '../js/ui/models.js';
 
 test('TS1 有序集编解码往返一致', () => {
   const pkt = buildOrderedSet('TS1', { gen: 3, width: 8, nFts: 12, laneNumbers: [0, 1, 2, 3, 4, 5, 6, 7] });
@@ -605,6 +605,22 @@ test('CCG 网关模型：DCOH / HDM 与三条协议路径', () => {
   }
   const dcoh = archInfo('ccg', 'ccg-dcoh', {}, null);
   assert.ok(dcoh.formula.some((f) => f.includes('snoop')), 'DCOH 浮窗缺少 snoop 代理说明');
+});
+
+test('4 KB 边界约束模型：规则、拆分算例与跨协议汇总', () => {
+  const html = k4kModel({ link: { gen: 5, width: 16 } });
+  for (const text of ['4 KB', 'Malformed TLP', '4096', 'MPS', 'AXI', 'ACE-Lite', 'IOMMU', 'ATS',
+    'CXL.io', 'CXL.mem', 'NVMe PRP', '0x1F80', '0x0FFC', '0x1000, 4096 B', '拆 2 个', 'Completer']) {
+    assert.ok(html.includes(text), `4 KB 边界模型缺少 ${text}`);
+  }
+  for (const key of ['k4k-iommu', 'k4k-req', 'k4k-tlp']) {
+    assert.ok(html.includes(`data-arch="${key}"`), `${key} 方块应可点击`);
+    assert.ok(archInfo('k4k', key, {}, null), `${key} 浮窗缺失`);
+  }
+  const tlp = archInfo('k4k', 'k4k-tlp', {}, null);
+  assert.ok(tlp.formula.some((f) => f.includes('4096')), 'TLP 浮窗缺少 4 KB 边界公式');
+  assert.ok(archInfo('k4k', 'k4k-axi', {}, null), 'AXI 浮窗缺失');
+  assert.ok(archInfo('k4k', 'k4k-cxl', {}, null), 'CXL 浮窗缺失');
 });
 
 test('REF CLK 典型模型：中继器与扇出', () => {

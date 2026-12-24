@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "PCIe 拓扑架构",
+    "subtitle": "Host SoC · Root Complex · PCIe Link · Endpoint A",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-pcie-topology-20261119-120233/pcie-topology.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    { "id": "cpu", "type": "backend", "label": "CPU Cores", "sublabel": "Load / Store · MMIO", "tag": "发起端", "pos": [40, 110], "size": [104, 64] },
+    { "id": "host_dma", "type": "backend", "label": "Host DMA", "sublabel": "Copy engine", "tag": "发起端", "pos": [40, 230], "size": [104, 64] },
+    { "id": "cmn", "type": "messagebus", "label": "CMN / CHI", "sublabel": "系统互连", "tag": "64 GB/s", "pos": [184, 170], "size": [104, 64] },
+    { "id": "host_dram", "type": "database", "label": "Host DRAM", "sublabel": "DDR Controller", "tag": "R/W 32 / 24", "pos": [184, 320], "size": [104, 64] },
+    { "id": "rc_bridge", "type": "backend", "label": "RC Bridge", "sublabel": "AXI / CHI", "tag": "AXI 256 bit @ 1 GHz", "pos": [328, 170], "size": [104, 64] },
+    { "id": "rp_ctl", "type": "backend", "label": "RP CTL", "sublabel": "TL / DLL", "tag": "MPS 256 B", "pos": [468, 170], "size": [104, 64] },
+    { "id": "rp_phy", "type": "backend", "label": "RP PHY", "sublabel": "SerDes", "tag": "Gen4 ×8 · L₀ 12", "pos": [608, 170], "size": [104, 64] },
+    { "id": "ep_phy", "type": "backend", "label": "EP PHY", "sublabel": "SerDes", "tag": "Gen4 ×8 · L₀ 12", "pos": [812, 170], "size": [104, 64] },
+    { "id": "ep_ctl", "type": "backend", "label": "EP CTL", "sublabel": "TL / DLL", "tag": "Tag 32", "pos": [948, 170], "size": [104, 64] },
+    { "id": "ep_axi", "type": "backend", "label": "AXI Fabric", "sublabel": "本地互连", "tag": "R/W 并发 32/32", "pos": [1084, 170], "size": [104, 64] },
+    { "id": "ep_dma", "type": "backend", "label": "EP DMA", "sublabel": "Requester", "tag": "窗口 32 笔", "pos": [1084, 60], "size": [104, 64] },
+    { "id": "ep_hbm", "type": "database", "label": "HBM / DDR", "sublabel": "内存窗口", "tag": "R/W 64 / 48", "pos": [966, 320], "size": [104, 64] },
+    { "id": "ep_bar", "type": "database", "label": "BAR Target", "sublabel": "MMIO", "tag": "8 GB/s", "pos": [1084, 320], "size": [104, 64] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "HOST SoC · CPU / CMN / ROOT COMPLEX", "wraps": ["cpu", "host_dma", "cmn", "host_dram", "rc_bridge", "rp_ctl", "rp_phy"], "pad": 18 },
+    { "kind": "region", "label": "ROOT COMPLEX · RP", "wraps": ["rc_bridge", "rp_ctl", "rp_phy"], "pad": 12 },
+    { "kind": "region", "label": "PCIe ENDPOINT A", "wraps": ["ep_phy", "ep_ctl", "ep_axi", "ep_dma", "ep_hbm", "ep_bar"], "pad": 18 }
+  ],
+  "connections": [
+    { "from": "cpu", "to": "cmn", "label": "CHI", "variant": "emphasis" },
+    { "from": "host_dma", "to": "cmn", "label": "AXI" },
+    { "from": "cmn", "to": "host_dram", "label": "DDR" },
+    { "from": "cmn", "to": "rc_bridge" },
+    { "from": "rc_bridge", "to": "rp_ctl" },
+    { "from": "rp_ctl", "to": "rp_phy" },
+    { "from": "rp_phy", "to": "ep_phy", "label": "PCIe ×8", "variant": "emphasis" },
+    { "from": "ep_phy", "to": "ep_ctl" },
+    { "from": "ep_ctl", "to": "ep_axi" },
+    { "from": "ep_dma", "to": "ep_axi", "label": "R/W" },
+    { "from": "ep_axi", "to": "ep_hbm", "label": "HBM" },
+    { "from": "ep_axi", "to": "ep_bar", "label": "MMIO" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Host SoC", "items": ["CPU / Host DMA 发起访问，CMN 负责系统互连与一致性", "RC Bridge 把 AXI/CHI 转为 TLP；RP CTL/PHY 完成事务与 SerDes", "Host DRAM 经 CMN 与 DDR 控制器访问"] },
+    { "dot": "emerald", "title": "PCIe Link", "items": ["默认 Gen4 ×8，每向编码后 15.6 GB/s", "Gen5 / Gen6 每向 32 / 64 GB/s；Gen6 仅解析预算", "TX / RX 独立计费，双向合计可超过单向容量"] },
+    { "dot": "amber", "title": "Endpoint A", "items": ["EP PHY/CTL 解析 TLP，AXI Fabric 分发到 DMA、HBM/DDR 与 BAR", "EP DMA 为发起端；HBM/DDR 与 BAR 为目标窗口", "RTT：RP 首跳 MRd 发送 → 首片 CplD 抵达"] },
+    { "dot": "violet", "title": "P2P 变体", "items": ["EP A ↔ PCIe Switch ↔ EP B，端口独立、Fabric 共享", "每跳链路与 Credit 独立计费，业务字节只计一次"] }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "PCIe 硬件互连拓扑",
+    "subtitle": "Host SoC · Root Complex · PCIe Link · Endpoint A · 默认 Gen4 ×8",
+    "locale": "zh-CN",
+    "output": "pcie-hardware-topology.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    { "id": "cpu", "type": "backend", "label": "CPU Cores", "sublabel": "Load / Store · MMIO", "tag": "发起端 · CHI", "pos": [40, 110], "size": [104, 64] },
+    { "id": "host_dma", "type": "backend", "label": "Host DMA", "sublabel": "Copy engine", "tag": "发起端 · AXI", "pos": [40, 230], "size": [104, 64] },
+    { "id": "cmn", "type": "messagebus", "label": "CMN / CHI", "sublabel": "系统互连", "tag": "64 GB/s", "pos": [184, 170], "size": [104, 64] },
+    { "id": "host_dram", "type": "database", "label": "Host DRAM", "sublabel": "DDR Controller", "tag": "32 / 24 GB/s", "pos": [184, 320], "size": [104, 64] },
+    { "id": "rc_bridge", "type": "backend", "label": "RC Bridge", "sublabel": "AXI / CHI", "tag": "256 bit · 16 GB/s", "pos": [328, 170], "size": [104, 64] },
+    { "id": "rp_ctl", "type": "backend", "label": "RP CTL", "sublabel": "TL / DLL", "tag": "MPS 256 B", "pos": [468, 170], "size": [104, 64] },
+    { "id": "rp_phy", "type": "backend", "label": "RP PHY", "sublabel": "SerDes", "tag": "TX/RX · L₀ 12", "pos": [608, 170], "size": [104, 64] },
+    { "id": "ep_phy", "type": "backend", "label": "EP PHY", "sublabel": "SerDes", "tag": "TX/RX · L₀ 12", "pos": [812, 170], "size": [104, 64] },
+    { "id": "ep_ctl", "type": "backend", "label": "EP CTL", "sublabel": "TL / DLL", "tag": "Tag 32", "pos": [948, 170], "size": [104, 64] },
+    { "id": "ep_axi", "type": "backend", "label": "AXI Fabric", "sublabel": "本地互连", "tag": "并发 32/32", "pos": [1084, 170], "size": [104, 64] },
+    { "id": "ep_dma", "type": "backend", "label": "EP DMA", "sublabel": "Requester", "tag": "发起端 · 32 笔", "pos": [1084, 60], "size": [104, 64] },
+    { "id": "ep_hbm", "type": "database", "label": "HBM / DDR", "sublabel": "内存窗口", "tag": "目标 · 64/48", "pos": [966, 320], "size": [104, 64] },
+    { "id": "ep_bar", "type": "database", "label": "BAR Target", "sublabel": "MMIO", "tag": "目标 · 8 GB/s", "pos": [1084, 320], "size": [104, 64] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "HOST SoC · CPU / CMN / ROOT COMPLEX", "wraps": ["cpu", "host_dma", "cmn", "host_dram", "rc_bridge", "rp_ctl", "rp_phy"], "pad": 18 },
+    { "kind": "region", "label": "ROOT COMPLEX · RP", "wraps": ["rc_bridge", "rp_ctl", "rp_phy"], "pad": 12 },
+    { "kind": "region", "label": "PCIe ENDPOINT A", "wraps": ["ep_phy", "ep_ctl", "ep_axi", "ep_dma", "ep_hbm", "ep_bar"], "pad": 18 }
+  ],
+  "connections": [
+    { "from": "cpu", "to": "cmn", "label": "CHI", "variant": "emphasis" },
+    { "from": "host_dma", "to": "cmn", "label": "AXI" },
+    { "from": "cmn", "to": "host_dram", "label": "DDR" },
+    { "from": "cmn", "to": "rc_bridge" },
+    { "from": "rc_bridge", "to": "rp_ctl" },
+    { "from": "rp_ctl", "to": "rp_phy" },
+    { "from": "rp_phy", "to": "ep_phy", "label": "PCIe ×8", "variant": "emphasis" },
+    { "from": "ep_phy", "to": "ep_ctl" },
+    { "from": "ep_ctl", "to": "ep_axi" },
+    { "from": "ep_dma", "to": "ep_axi", "label": "R/W" },
+    { "from": "ep_axi", "to": "ep_hbm", "label": "HBM" },
+    { "from": "ep_axi", "to": "ep_bar", "label": "MMIO" }
+  ],
+  "cards": [
+    { "dot": "rose", "title": "默认瓶颈", "items": ["EP A → RP 方向承载 584 B / 1024 B 业务，先饱和", "整批 17.6 GB/s，是链路理想 27.3 GB/s 的 64%", "RP → EP 方向占用 60.9%，TX / RX 独立计费"] },
+    { "dot": "cyan", "title": "RC 两层能力", "items": ["AXI 物理峰值 256 bit × 1 GHz = 32 GB/s", "桥接器有效上限 16 GB/s，与 Gen4 ×8 链路对齐", "Gen6 ×16 时物理峰值与有效上限都是 128 GB/s"] },
+    { "dot": "emerald", "title": "Endpoint 目标", "items": ["HBM / DDR 与 BAR 是目标窗口，EP DMA 是发起端", "AXI Fabric 分发读写；Tag 32 / MRRS 512 B", "RTT 从 RP 首跳 MRd 发送到首片 CplD 抵达"] },
+    { "dot": "violet", "title": "P2P 变体", "items": ["EP A ↔ PCIe Switch ↔ EP B，端口独立、Fabric 共享", "每跳链路与 Credit 独立计费，业务字节只计一次"] }
+  ]
+}

@@ -32,7 +32,7 @@ import { buildFlitGen6 } from '../js/scenarios/flit_gen6.js';
 import { buildEnumeration } from '../js/scenarios/enumeration.js';
 import { interpretEvent } from '../js/core/event_info.js';
 import { inspectorHtml } from '../js/ui/panels.js';
-import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel, cxsbModel, ccgModel, n2mcModel, acelModel, tphModel, ptmModel, k4kModel, pllModel, refResModel, phyClockModel } from '../js/ui/models.js';
+import { pmModel, archInfo, doeModel, ideModel, tdispModel, mctpModel, cxsModel, cxsbModel, ccgModel, scaleModel, n2mcModel, acelModel, tphModel, ptmModel, k4kModel, pllModel, refResModel, phyClockModel } from '../js/ui/models.js';
 
 test('TS1 有序集编解码往返一致', () => {
   const pkt = buildOrderedSet('TS1', { gen: 3, width: 8, nFts: 12, laneNumbers: [0, 1, 2, 3, 4, 5, 6, 7] });
@@ -621,6 +621,20 @@ test('4 KB 边界约束模型：规则、拆分算例与跨协议汇总', () => 
   assert.ok(tlp.formula.some((f) => f.includes('4096')), 'TLP 浮窗缺少 4 KB 边界公式');
   assert.ok(archInfo('k4k', 'k4k-axi', {}, null), 'AXI 浮窗缺失');
   assert.ok(archInfo('k4k', 'k4k-cxl', {}, null), 'CXL 浮窗缺失');
+});
+
+test('Scale-Up / Scale-Out / Scale-In 系统模型：三种扩展方向对比', () => {
+  const html = scaleModel({ link: { gen: 5, width: 16 } });
+  for (const text of ['Scale-Up', 'Scale-Out', 'Scale-In', '一致性域', 'NVLink', 'RoCE', 'InfiniBand',
+    'CXL Switch', 'SR-IOV', '租户', '私有内存', '共享内存', '利用率', 'T_comm', 'T_fabric', 'PCIe P2P']) {
+    assert.ok(html.includes(text), `Scale 模型缺少 ${text}`);
+  }
+  for (const key of ['scale-up', 'scale-out', 'scale-in']) {
+    assert.ok(html.includes(`data-arch="${key}"`), `${key} 面板应可点击`);
+    assert.ok(archInfo('scale', key, {}, null), `${key} 浮窗缺失`);
+  }
+  const out = archInfo('scale', 'scale-out', {}, null);
+  assert.ok(out.formula.some((f) => f.includes('RoCE')), 'Scale-Out 浮窗缺少网络介质');
 });
 
 test('REF CLK 典型模型：中继器与扇出', () => {

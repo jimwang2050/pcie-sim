@@ -4843,6 +4843,132 @@ export function k4kModel(ctx = {}) {
       它在 ACE-Lite inbound 模型中对应「ARLEN / AWLEN 跨 4 KB 拆多个 burst」，可对照查看。</p>`;
 }
 
+/* ---------- Scale-Up / Scale-Out / Scale-In 系统模型 ---------- */
+
+const SCALE_CMP = [
+  ['扩展方向', '纵向：同一一致性域里加算力 / 内存', '横向：加独立节点', '向内：把资源收进池子再切分'],
+  ['互连介质', 'CMN mesh / NVLink / NVSwitch / CXL / CML', 'RoCE / InfiniBand（NIC 挂在 PCIe 上）', 'CXL Switch / 可组合背板 / 虚拟化'],
+  ['一致性域', '一个域，硬件 snoop', '每节点一个域，跨节点不保证', '内存池本身不一致；计算池仍按一致性域划分'],
+  ['内存视图', '共享内存（NUMA、CXL.mem 扩展）', '私有内存 + 消息传递', '池化内存按切片分配（独占或共享）'],
+  ['时延量级', '百纳秒级（片内 / 封装内链路）', '微秒级（网络栈 + 传输）', '纳秒到微秒（取决于池化路径与虚拟化层）'],
+  ['扩展上限', '受域大小、lane 数与地址空间限制', '近似无上限，受网络规模与成本约束', '受池总容量与切分粒度限制'],
+  ['软件模型', '多线程共享内存 / GPU P2P / 单进程多卡', 'MPI / 集合通信 / RDMA', '编排器按需分配、租户隔离'],
+  ['主要瓶颈', '互连带宽、snoop 与广播开销', '尾部延迟、拥塞、东西向流量', '池化延迟、碎片、隔离与安全'],
+];
+
+const SCALE_ROLES = [
+  ['节点内 Scale-Up', 'PCIe P2P（加速器直连）、CXL.mem 扩展内存、CXL.cache 保持缓存一致', '需要一致的地址与 IOMMU 配置；P2P 受 ACS 策略影响'],
+  ['节点内 Scale-In', 'CXL Switch + 内存池（多主机共享内存池）、SR-IOV / MR-IOV 切分设备', '池化资源要解决租户隔离与 QoS'],
+  ['Scale-Out', 'PCIe 上挂 NIC（RoCE / InfiniBand），PCIe 带宽要 ≥ 网络带宽', 'x16 Gen4 / Gen5 才喂得饱 400G，否则 NIC 饿死'],
+  ['跨节点 / 跨域', 'CXL 3.x Fabric / PBR 或 CML（多 chip，见 Neoverse N2 模型）', '仍属于「扩大一致性域」的延伸'],
+];
+
+const SCALE_CHOOSE = [
+  ['单卡 / 单节点放不下', '优先 Scale-Up：NVLink / CXL.mem 扩展，减少跨网络通信', '受域大小与互连带宽限制'],
+  ['模型必须跨节点', 'Scale-Out：RDMA 网络 + 集合通信', '看通信 / 计算比，通信占比高时收益差'],
+  ['资源闲置、利用率低', 'Scale-In 池化：内存 / 加速器按需分配', '要接受池化延迟与隔离成本'],
+  ['实时推理、小模型', '节点内 Scale-Up + 池化切分（多租户）', '重点在隔离与尾延迟'],
+  ['成本敏感的训练集群', 'Scale-Up 域内尽量大 + Scale-Out 做梯度同步', '在域大小与网络成本之间取平衡'],
+];
+
+const SCALE_NOTE = [
+  ['三者不是互斥', '一个 AI 集群 = Scale-Up 域（8 / 16 卡）+ Scale-Out 网络（多节点）+ 节点内 Scale-In 池化（内存 / 存储）'],
+  ['Scale-In 的两种语境', '架构语境：资源收拢成池再切分（池化、多租户）；运维语境：缩容（减少实例数）；读文档时要看上下文'],
+  ['一致性 ≠ 扩展性', 'Scale-Up 用硬件一致性换编程简单；Scale-Out 放弃跨节点一致性换规模；Scale-In 在利用率与隔离之间取舍'],
+];
+
+function scaleArchSvg() {
+  const panel = (x, color, key, title, sub, inner) => `<g class="arch-link" data-arch="${key}" role="button" tabindex="0" aria-label="${title}">
+    <rect x="${x}" y="34" width="224" height="200" rx="12" fill="rgba(56,189,248,0.04)" stroke="${color}" stroke-dasharray="7 5"/>
+    <text class="arch-label" x="${x + 12}" y="56" style="fill:${color}">${title}</text>
+    <text class="arch-note" x="${x + 12}" y="74">${sub}</text>
+    ${inner}
+  </g>`;
+  const n2 = (cx, y, t, c) => `<rect x="${cx - 44}" y="${y}" width="88" height="32" rx="6" fill="#0c1729" stroke="${c}"/>
+    <text class="blk-title" x="${cx}" y="${y + 20}" text-anchor="middle" style="font-size:9.5px">${t}</text>`;
+  return `<svg class="model-svg" viewBox="0 0 720 316" xmlns="http://www.w3.org/2000/svg">
+    ${panel(10, '#38bdf8', 'scale-up', '① Scale-Up · 纵向', '同一一致性域内加资源', `
+      ${n2(66, 90, 'Compute 0', '#38bdf8')}
+      ${n2(168, 90, 'Compute 1', '#38bdf8')}
+      ${n2(66, 146, 'Compute 2', '#38bdf8')}
+      ${n2(168, 146, 'Compute 3', '#38bdf8')}
+      <line x1="66" y1="122" x2="66" y2="128" stroke="#38bdf8" stroke-width="1.2"/>
+      <line x1="168" y1="122" x2="168" y2="128" stroke="#38bdf8" stroke-width="1.2"/>
+      <line x1="66" y1="128" x2="168" y2="128" stroke="#38bdf8" stroke-width="1.4"/>
+      <line x1="66" y1="128" x2="66" y2="144" stroke="#38bdf8" stroke-width="1.2"/>
+      <line x1="168" y1="128" x2="168" y2="144" stroke="#38bdf8" stroke-width="1.2"/>
+      <text class="arch-note" x="122" y="200" text-anchor="middle">共享内存 · 单系统映像</text>
+      <text class="arch-note" x="122" y="218" text-anchor="middle">NVLink / CMN mesh / CXL</text>`)}
+
+    ${panel(246, '#fbbf24', 'scale-out', '② Scale-Out · 横向', '多节点 + 网络', `
+      ${[0, 1, 2].map((i) => `<rect x="${256 + i * 71}" y="90" width="60" height="46" rx="6" fill="#0c1729" stroke="#fbbf24"/>
+        <text class="blk-title" x="${286 + i * 71}" y="108" text-anchor="middle" style="font-size:9.5px">Node ${i}</text>
+        <text class="blk-expr" x="${286 + i * 71}" y="124" text-anchor="middle" style="fill:#fbbf24;font-size:8px">私有内存</text>`).join('')}
+      <line x1="286" y1="136" x2="286" y2="164" stroke="#fbbf24" stroke-width="1.1"/>
+      <line x1="357" y1="136" x2="357" y2="164" stroke="#fbbf24" stroke-width="1.1"/>
+      <line x1="428" y1="136" x2="428" y2="164" stroke="#fbbf24" stroke-width="1.1"/>
+      <line x1="262" y1="164" x2="452" y2="164" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="6 4"/>
+      <text class="arch-note" x="358" y="184" text-anchor="middle">RoCE / InfiniBand</text>
+      <text class="arch-note" x="358" y="208" text-anchor="middle">跨节点无硬件一致性</text>
+      <text class="arch-note" x="358" y="224" text-anchor="middle">→ 消息 / 集合通信</text>`)}
+
+    ${panel(482, '#a78bfa', 'scale-in', '③ Scale-In · 池化', '资源池化 + 按需切分', `
+      <rect x="494" y="90" width="95" height="30" rx="6" fill="#0c1729" stroke="#a78bfa"/>
+      <text class="blk-title" x="541" y="109" text-anchor="middle" style="font-size:9.5px">Memory Pool</text>
+      <rect x="599" y="90" width="95" height="30" rx="6" fill="#0c1729" stroke="#a78bfa"/>
+      <text class="blk-title" x="646" y="109" text-anchor="middle" style="font-size:9.5px">Accel Pool</text>
+      <line x1="541" y1="120" x2="541" y2="134" stroke="#a78bfa" stroke-width="1.1"/>
+      <line x1="646" y1="120" x2="646" y2="134" stroke="#a78bfa" stroke-width="1.1"/>
+      <rect x="494" y="134" width="200" height="30" rx="6" fill="#0c1729" stroke="#a78bfa"/>
+      <text class="blk-title" x="594" y="153" text-anchor="middle" style="font-size:9.5px">CXL Switch / 互连</text>
+      <line x1="525" y1="164" x2="525" y2="178" stroke="#a78bfa" stroke-width="1.1"/>
+      <line x1="594" y1="164" x2="594" y2="178" stroke="#a78bfa" stroke-width="1.1"/>
+      <line x1="663" y1="164" x2="663" y2="178" stroke="#a78bfa" stroke-width="1.1"/>
+      ${[0, 1, 2].map((i) => `<rect x="${494 + i * 69}" y="178" width="62" height="30" rx="6" fill="#0c1729" stroke="#a78bfa"/>
+        <text class="blk-title" x="${525 + i * 69}" y="197" text-anchor="middle" style="font-size:9.5px">租户 ${'ABC'[i]}</text>`).join('')}
+      <text class="arch-note" x="594" y="224" text-anchor="middle">按需切分 / 回收 → 高利用率</text>`)}
+  </svg>`;
+}
+
+/** Scale-Up / Scale-Out / Scale-In 系统扩展模型。 */
+export function scaleModel(ctx = {}) {
+  const link = ctx.link || {};
+  const gen = link.gen ?? 5;
+  const width = link.width ?? 16;
+  return `<div class="model-head">
+      <span class="model-badge">Scale-Up / Scale-Out / Scale-In · 系统扩展</span>
+      纵向一致性域 · 横向网络集群 · 向内资源池化 · 点三块面板查看细节
+    </div>
+
+    ${sect('三种扩展方向', 'Scale-Up 在一致性域内加资源，Scale-Out 横向加节点，Scale-In 把资源收进池子按需切分')}
+    ${scaleArchSvg()}
+
+    ${sect('逐项对比', '从互连介质、一致性域、内存视图、时延、扩展上限、软件模型与瓶颈七个维度对照')}
+    ${stateTable(['维度', 'Scale-Up', 'Scale-Out', 'Scale-In'], SCALE_CMP)}
+
+    ${sect('PCIe / CXL 在三种扩展里的角色', '节点内扩展与池化靠 PCIe / CXL，节点间扩展靠挂在 PCIe 上的 NIC')}
+    ${stateTable(['场景', 'PCIe / CXL 的用法', '约束'], SCALE_ROLES)}
+
+    ${sect('怎么选', '按模型大小、通信模式、利用率与成本做取舍')}
+    ${stateTable(['情况', '建议', '代价 / 前提'], SCALE_CHOOSE)}
+
+    ${sect('容易混淆的点', '三者常同时存在于一个集群；Scale-In 有架构与运维两种语境')}
+    ${stateTable(['要点', '说明'], SCALE_NOTE)}
+
+    ${sect('量化关系', '三种扩展各有自己的瓶颈项，不能只看算力峰值')}
+    ${formula([
+      'Scale-Up 加速比 S = 1 / (s + (1 − s) / N + T_comm / T_work)',
+      'Scale-Out 延迟 T = T_node + T_nic + T_fabric + T_node_peer',
+      'Scale-Out 有效带宽 = min(NIC 带宽, 网络带宽, PCIe 带宽)',
+      'Scale-In 利用率 = 已分配容量 / 池总容量',
+    ], '当前链路配置 Gen' + gen + ' ×' + width + '：PCIe 侧带宽直接限制 Scale-Out 的 NIC 供给与 Scale-In 的池化访问带宽；Scale-Up 域内的瓶颈则在一致性互连与 snoop 开销上。')}
+
+    ${sect('与场景的对应')}
+    <p class="model-assume">本模拟器没有实现集群、资源池或 RDMA 网络，也不重放跨节点事务；模型只解释三种扩展方向的结构、对比与取舍。
+      具体域大小、池化切分粒度、NIC 速率与网络拓扑都属于方案选型；与 CXS over CXL、CXS.B、CCG、Neoverse N2 模型对照看，
+      可以分清「一致性域怎么扩」（Scale-Up）、「节点怎么扩」（Scale-Out）与「资源怎么池化」（Scale-In）。</p>`;
+}
+
 /* ---------- 架构方块说明：点击方块弹出公式与物理含义 ---------- */
 
 const ARCH_INFO = {
@@ -6656,6 +6782,44 @@ const ARCH_INFO = {
       ],
       meaning: '4 KB 边界不是 PCIe 独有：从 TLP、AXI burst 到 NVMe PRP，几乎所有以页为翻译粒度的协议都沿用同一条规则。',
       value: '跨协议通用',
+    },
+  },
+  scale: {
+    'scale-up': {
+      title: 'Scale-Up · 纵向扩展',
+      kind: '系统',
+      io: '一致性互连内加资源',
+      formula: [
+        '同一一致性域：共享内存、硬件 snoop',
+        '互连：CMN mesh / NVLink / NVSwitch / CXL / CML',
+        '上限：域大小、lane 数与地址空间',
+      ],
+      meaning: 'Scale-Up 用硬件一致性换编程简单：所有算力看到同一份内存，但域不能无限大，互连带宽与 snoop 开销会成为瓶颈。',
+      value: '纵向 · 一致域',
+    },
+    'scale-out': {
+      title: 'Scale-Out · 横向扩展',
+      kind: '系统',
+      io: '节点间网络',
+      formula: [
+        '每节点独立一致性域与私有内存',
+        '互连：RoCE / InfiniBand（NIC 挂 PCIe）',
+        '软件：MPI / 集合通信 / RDMA',
+      ],
+      meaning: 'Scale-Out 放弃跨节点硬件一致性换规模：节点数近似无上限，但跨节点通信要走网络栈，延迟与尾部抖动是主要瓶颈。',
+      value: '横向 · 多节点',
+    },
+    'scale-in': {
+      title: 'Scale-In · 池化 / 收敛',
+      kind: '系统',
+      io: '资源池切分',
+      formula: [
+        '把内存 / 加速器 / 存储收进资源池',
+        '互连：CXL Switch / 可组合背板 / 虚拟化',
+        '按租户与租期切分、回收',
+      ],
+      meaning: 'Scale-In 关注利用率与弹性：资源不再固定绑在单机上，而是按需切分给租户；代价是池化延迟、碎片与隔离成本。',
+      value: '向内 · 池化',
     },
   },
   mctp: {

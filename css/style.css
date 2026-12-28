@@ -132,10 +132,11 @@ button.primary:hover { background: linear-gradient(135deg, #0ea5e9, #3b82f6); }
   top: calc(100% + 6px);
   right: 0;
   z-index: 40;
-  min-width: 214px;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 214px;
   padding: 6px;
   background: #0d1a2d;
   border: 1px solid #243653;
@@ -143,6 +144,12 @@ button.primary:hover { background: linear-gradient(135deg, #0ea5e9, #3b82f6); }
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
   max-height: min(70vh, 540px);
   overflow-y: auto;
+}
+.menu-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 214px;
 }
 .menu-group {
   margin: 4px 8px 2px;
@@ -161,6 +168,11 @@ button.primary:hover { background: linear-gradient(135deg, #0ea5e9, #3b82f6); }
   color: var(--text);
 }
 .menu-item:hover { background: rgba(56, 189, 248, 0.12); color: #e2f3ff; }
+/* 窄屏：退回单列，避免两列菜单超出视口 */
+@media (max-width: 560px) {
+  .menu-list { flex-direction: column; right: auto; left: 0; }
+  .menu-col { min-width: 0; }
+}
 
 /* ---------- 布局 ---------- */
 .layout {

@@ -4847,6 +4847,7 @@ export function k4kModel(ctx = {}) {
 
 const SCALE_CMP = [
   ['扩展方向', '纵向：同一一致性域里加算力 / 内存', '横向：加独立节点', '向内：把资源收进池子再切分'],
+  ['节点构成', 'SoC：CPU + DDR + PCIe IO + CXL IO，同域再加 SoC / 加 DDR', '节点：CPU + DDR（私有）+ PCIe IO → NIC', '主机：CPU + DDR + CXL IO；池：DDR 池 + GPU 池 + CXL Switch'],
   ['互连介质', 'CMN mesh / NVLink / NVSwitch / CXL / CML', 'RoCE / InfiniBand（NIC 挂在 PCIe 上）', 'CXL Switch / 可组合背板 / 虚拟化'],
   ['一致性域', '一个域，硬件 snoop', '每节点一个域，跨节点不保证', '内存池本身不一致；计算池仍按一致性域划分'],
   ['内存视图', '共享内存（NUMA、CXL.mem 扩展）', '私有内存 + 消息传递', '池化内存按切片分配（独占或共享）'],
@@ -4879,54 +4880,95 @@ const SCALE_NOTE = [
 
 function scaleArchSvg() {
   const panel = (x, color, key, title, sub, inner) => `<g class="arch-link" data-arch="${key}" role="button" tabindex="0" aria-label="${title}">
-    <rect x="${x}" y="34" width="224" height="200" rx="12" fill="rgba(56,189,248,0.04)" stroke="${color}" stroke-dasharray="7 5"/>
+    <rect x="${x}" y="34" width="224" height="310" rx="12" fill="rgba(56,189,248,0.04)" stroke="${color}" stroke-dasharray="7 5"/>
     <text class="arch-label" x="${x + 12}" y="56" style="fill:${color}">${title}</text>
-    <text class="arch-note" x="${x + 12}" y="74">${sub}</text>
+    <text class="arch-note" x="${x + 12}" y="74" style="font-size:9px">${sub}</text>
     ${inner}
   </g>`;
-  const n2 = (cx, y, t, c) => `<rect x="${cx - 44}" y="${y}" width="88" height="32" rx="6" fill="#0c1729" stroke="${c}"/>
-    <text class="blk-title" x="${cx}" y="${y + 20}" text-anchor="middle" style="font-size:9.5px">${t}</text>`;
-  return `<svg class="model-svg" viewBox="0 0 720 316" xmlns="http://www.w3.org/2000/svg">
-    ${panel(10, '#38bdf8', 'scale-up', '① Scale-Up · 纵向', '同一一致性域内加资源', `
-      ${n2(66, 90, 'Compute 0', '#38bdf8')}
-      ${n2(168, 90, 'Compute 1', '#38bdf8')}
-      ${n2(66, 146, 'Compute 2', '#38bdf8')}
-      ${n2(168, 146, 'Compute 3', '#38bdf8')}
-      <line x1="66" y1="122" x2="66" y2="128" stroke="#38bdf8" stroke-width="1.2"/>
-      <line x1="168" y1="122" x2="168" y2="128" stroke="#38bdf8" stroke-width="1.2"/>
-      <line x1="66" y1="128" x2="168" y2="128" stroke="#38bdf8" stroke-width="1.4"/>
-      <line x1="66" y1="128" x2="66" y2="144" stroke="#38bdf8" stroke-width="1.2"/>
-      <line x1="168" y1="128" x2="168" y2="144" stroke="#38bdf8" stroke-width="1.2"/>
-      <text class="arch-note" x="122" y="200" text-anchor="middle">共享内存 · 单系统映像</text>
-      <text class="arch-note" x="122" y="218" text-anchor="middle">NVLink / CMN mesh / CXL</text>`)}
+  /** 芯片 / 器件方块：标签统一用 blk-title，保证暗底可读。 */
+  const chip = (x, y, w, h, label, color, fs = 8.5) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="#0c1729" stroke="${color}" stroke-opacity="0.7"/>
+    <text class="blk-title" x="${x + w / 2}" y="${y + h / 2 + 3}" text-anchor="middle" style="font-size:${fs}px">${label}</text>`;
+  const wire = (x1, y1, x2, y2, color) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="1.1" stroke-opacity="0.85"/>`;
 
-    ${panel(246, '#fbbf24', 'scale-out', '② Scale-Out · 横向', '多节点 + 网络', `
-      ${[0, 1, 2].map((i) => `<rect x="${256 + i * 71}" y="90" width="60" height="46" rx="6" fill="#0c1729" stroke="#fbbf24"/>
-        <text class="blk-title" x="${286 + i * 71}" y="108" text-anchor="middle" style="font-size:9.5px">Node ${i}</text>
-        <text class="blk-expr" x="${286 + i * 71}" y="124" text-anchor="middle" style="fill:#fbbf24;font-size:8px">私有内存</text>`).join('')}
-      <line x1="286" y1="136" x2="286" y2="164" stroke="#fbbf24" stroke-width="1.1"/>
-      <line x1="357" y1="136" x2="357" y2="164" stroke="#fbbf24" stroke-width="1.1"/>
-      <line x1="428" y1="136" x2="428" y2="164" stroke="#fbbf24" stroke-width="1.1"/>
-      <line x1="262" y1="164" x2="452" y2="164" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="6 4"/>
-      <text class="arch-note" x="358" y="184" text-anchor="middle">RoCE / InfiniBand</text>
-      <text class="arch-note" x="358" y="208" text-anchor="middle">跨节点无硬件一致性</text>
-      <text class="arch-note" x="358" y="224" text-anchor="middle">→ 消息 / 集合通信</text>`)}
+  // Scale-Up：一颗 SoC = CPU + DDR + PCIe IO + CXL IO，两颗 SoC 经一致性互连组成一个域
+  const soc = (y, idx) => `
+      <rect x="22" y="${y}" width="200" height="80" rx="8" fill="rgba(12,23,41,0.6)" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <text class="blk-title" x="30" y="${y + 15}" style="font-size:8.5px;fill:#38bdf8">SoC ${idx}</text>
+      ${chip(28, y + 20, 90, 22, 'CPU（多核）', '#38bdf8')}
+      ${chip(126, y + 20, 90, 22, 'DDR（本地内存）', '#38bdf8')}
+      ${chip(28, y + 48, 90, 22, 'PCIe IO', '#38bdf8')}
+      ${chip(126, y + 48, 90, 22, 'CXL IO', '#38bdf8')}
+      ${wire(118, y + 31, 126, y + 31, '#38bdf8')}
+      ${wire(118, y + 59, 126, y + 59, '#38bdf8')}
+      ${wire(73, y + 42, 73, y + 48, '#38bdf8')}
+      ${wire(171, y + 42, 171, y + 48, '#38bdf8')}`;
 
-    ${panel(482, '#a78bfa', 'scale-in', '③ Scale-In · 池化', '资源池化 + 按需切分', `
-      <rect x="494" y="90" width="95" height="30" rx="6" fill="#0c1729" stroke="#a78bfa"/>
-      <text class="blk-title" x="541" y="109" text-anchor="middle" style="font-size:9.5px">Memory Pool</text>
-      <rect x="599" y="90" width="95" height="30" rx="6" fill="#0c1729" stroke="#a78bfa"/>
-      <text class="blk-title" x="646" y="109" text-anchor="middle" style="font-size:9.5px">Accel Pool</text>
-      <line x1="541" y1="120" x2="541" y2="134" stroke="#a78bfa" stroke-width="1.1"/>
-      <line x1="646" y1="120" x2="646" y2="134" stroke="#a78bfa" stroke-width="1.1"/>
-      <rect x="494" y="134" width="200" height="30" rx="6" fill="#0c1729" stroke="#a78bfa"/>
-      <text class="blk-title" x="594" y="153" text-anchor="middle" style="font-size:9.5px">CXL Switch / 互连</text>
-      <line x1="525" y1="164" x2="525" y2="178" stroke="#a78bfa" stroke-width="1.1"/>
-      <line x1="594" y1="164" x2="594" y2="178" stroke="#a78bfa" stroke-width="1.1"/>
-      <line x1="663" y1="164" x2="663" y2="178" stroke="#a78bfa" stroke-width="1.1"/>
-      ${[0, 1, 2].map((i) => `<rect x="${494 + i * 69}" y="178" width="62" height="30" rx="6" fill="#0c1729" stroke="#a78bfa"/>
-        <text class="blk-title" x="${525 + i * 69}" y="197" text-anchor="middle" style="font-size:9.5px">租户 ${'ABC'[i]}</text>`).join('')}
-      <text class="arch-note" x="594" y="224" text-anchor="middle">按需切分 / 回收 → 高利用率</text>`)}
+  // Scale-Out：一个节点 = CPU + DDR（私有）+ PCIe → NIC，NIC 挂 PCIe 出网络
+  const node = (y, idx) => `
+      <rect x="258" y="${y}" width="200" height="68" rx="8" fill="rgba(251,191,36,0.04)" stroke="#fbbf24" stroke-opacity="0.5"/>
+      <text class="blk-title" x="266" y="${y + 13}" style="font-size:8.5px;fill:#fbbf24">Node ${idx} · 独立一致性域</text>
+      ${chip(264, y + 18, 42, 22, 'CPU', '#fbbf24', 8)}
+      ${chip(312, y + 18, 42, 22, 'DDR', '#fbbf24', 8)}
+      ${chip(360, y + 18, 38, 22, 'PCIe', '#fbbf24', 8)}
+      ${chip(404, y + 18, 46, 22, 'NIC', '#fbbf24', 8)}
+      ${wire(398, y + 29, 404, y + 29, '#fbbf24')}
+      ${wire(285, y + 40, 285, y + 45, '#fbbf24')}
+      ${wire(333, y + 40, 333, y + 45, '#fbbf24')}
+      ${wire(379, y + 40, 379, y + 45, '#fbbf24')}
+      ${wire(285, y + 45, 379, y + 45, '#fbbf24')}
+      <text class="arch-note" x="340" y="${y + 58}" text-anchor="middle" style="font-size:8px">DDR 私有 · 无跨节点 snoop</text>`;
+
+  // Scale-In：主机 = CPU + DDR + CXL IO，经 CXL Switch 共享 DDR / GPU 池
+  const pool = (x, title, sub) => `
+      <rect x="${x}" y="84" width="96" height="42" rx="7" fill="#0c1729" stroke="#a78bfa"/>
+      <text class="blk-title" x="${x + 48}" y="102" text-anchor="middle" style="font-size:8.5px">${title}</text>
+      <text class="arch-note" x="${x + 48}" y="118" text-anchor="middle" style="font-size:7.5px">${sub}</text>`;
+  const tenant = (x, idx) => `
+      <rect x="${x}" y="216" width="62" height="94" rx="7" fill="rgba(167,139,250,0.05)" stroke="#a78bfa" stroke-opacity="0.55"/>
+      <text class="blk-title" x="${x + 31}" y="231" text-anchor="middle" style="font-size:8.5px;fill:#c4b5fd">租户 ${'ABC'[idx]}</text>
+      ${chip(x + 4, 238, 54, 18, 'CPU', '#a78bfa', 7.5)}
+      ${chip(x + 4, 262, 54, 18, 'DDR', '#a78bfa', 7.5)}
+      ${chip(x + 4, 286, 54, 18, 'CXL IO', '#a78bfa', 7.5)}
+      ${wire(x + 31, 256, x + 31, 262, '#a78bfa')}
+      ${wire(x + 31, 280, x + 31, 286, '#a78bfa')}`;
+
+  return `<svg class="model-svg" viewBox="0 0 720 352" xmlns="http://www.w3.org/2000/svg">
+    ${panel(10, '#38bdf8', 'scale-up', '① Scale-Up · 纵向', '一致性域内加 CPU / DDR / IO', `
+      ${soc(84, 0)}
+      <text class="arch-label" x="24" y="186">CXL / CCIX / CMN 一致性互连</text>
+      <text class="arch-label" x="24" y="200">snoop · 同一 DDR 地址空间</text>
+      <line x1="178" y1="172" x2="178" y2="206" stroke="#38bdf8" stroke-width="1.2"/>
+      <polygon points="178,164 174,172 182,172" fill="#38bdf8"/>
+      <polygon points="178,214 174,206 182,206" fill="#38bdf8"/>
+      ${soc(214, 1)}
+      <text class="arch-note" x="122" y="316" text-anchor="middle">共享内存 · 单系统映像（NUMA）</text>
+      <text class="arch-note" x="122" y="332" text-anchor="middle">NVLink / CMN mesh / CXL 扩展 DDR</text>`)}
+
+    ${panel(246, '#fbbf24', 'scale-out', '② Scale-Out · 横向', '多节点 + 网络（NIC 挂 PCIe）', `
+      ${node(84, 0)}
+      <line x1="427" y1="124" x2="427" y2="186" stroke="#fbbf24" stroke-width="1.1"/>
+      <rect x="280" y="186" width="156" height="28" rx="7" fill="#0c1729" stroke="#fbbf24"/>
+      <text class="blk-title" x="358" y="204" text-anchor="middle" style="font-size:8.5px">RoCE / InfiniBand Switch</text>
+      <line x1="427" y1="214" x2="427" y2="256" stroke="#fbbf24" stroke-width="1.1"/>
+      ${node(238, 1)}
+      <text class="arch-note" x="358" y="324" text-anchor="middle">每节点独立域 · 无硬件一致性</text>
+      <text class="arch-note" x="358" y="338" text-anchor="middle">→ 消息传递 / 集合通信（MPI / RDMA）</text>`)}
+
+    ${panel(482, '#a78bfa', 'scale-in', '③ Scale-In · 池化', '资源池化 + 按需切分（CXL Switch）', `
+      ${pool(494, 'Memory Pool', 'DDR 池 / CXL.mem')}
+      ${pool(598, 'Accel Pool', 'GPU / 加速器池')}
+      <line x1="542" y1="126" x2="542" y2="154" stroke="#a78bfa" stroke-width="1.1"/>
+      <line x1="646" y1="126" x2="646" y2="154" stroke="#a78bfa" stroke-width="1.1"/>
+      <rect x="506" y="154" width="176" height="30" rx="7" fill="#0c1729" stroke="#a78bfa"/>
+      <text class="blk-title" x="594" y="173" text-anchor="middle" style="font-size:8.5px">CXL Switch / PCIe Switch</text>
+      <line x1="525" y1="184" x2="525" y2="216" stroke="#a78bfa" stroke-width="1.1"/>
+      <line x1="594" y1="184" x2="594" y2="216" stroke="#a78bfa" stroke-width="1.1"/>
+      <line x1="663" y1="184" x2="663" y2="216" stroke="#a78bfa" stroke-width="1.1"/>
+      ${tenant(494, 0)}
+      ${tenant(563, 1)}
+      ${tenant(632, 2)}
+      <text class="arch-note" x="594" y="326" text-anchor="middle">按需切分 / 回收 → 租户隔离 · 高利用率</text>
+      <text class="arch-note" x="594" y="340" text-anchor="middle">池内 DDR / GPU 按租期切给租户</text>`)}
   </svg>`;
 }
 
@@ -4943,7 +4985,7 @@ export function scaleModel(ctx = {}) {
     ${sect('三种扩展方向', 'Scale-Up 在一致性域内加资源，Scale-Out 横向加节点，Scale-In 把资源收进池子按需切分')}
     ${scaleArchSvg()}
 
-    ${sect('逐项对比', '从互连介质、一致性域、内存视图、时延、扩展上限、软件模型与瓶颈七个维度对照')}
+    ${sect('逐项对比', '从节点构成、互连介质、一致性域、内存视图、时延、扩展上限、软件模型与瓶颈八个维度对照')}
     ${stateTable(['维度', 'Scale-Up', 'Scale-Out', 'Scale-In'], SCALE_CMP)}
 
     ${sect('PCIe / CXL 在三种扩展里的角色', '节点内扩展与池化靠 PCIe / CXL，节点间扩展靠挂在 PCIe 上的 NIC')}
@@ -6788,37 +6830,37 @@ const ARCH_INFO = {
     'scale-up': {
       title: 'Scale-Up · 纵向扩展',
       kind: '系统',
-      io: '一致性互连内加资源',
+      io: '一致性互连内加 CPU / DDR / IO',
       formula: [
-        '同一一致性域：共享内存、硬件 snoop',
-        '互连：CMN mesh / NVLink / NVSwitch / CXL / CML',
-        '上限：域大小、lane 数与地址空间',
+        'SoC = CPU + DDR + PCIe IO + CXL IO',
+        '同一一致性域：共享 DDR 地址空间、硬件 snoop',
+        '互连：CXL / CCIX / CMN mesh / NVLink',
       ],
-      meaning: 'Scale-Up 用硬件一致性换编程简单：所有算力看到同一份内存，但域不能无限大，互连带宽与 snoop 开销会成为瓶颈。',
+      meaning: 'Scale-Up 在一颗颗 SoC 之间拉一致性互连，把 CPU、DDR、PCIe IO、CXL IO 组成一个域：所有 CPU 看到同一份 DDR（NUMA），多出来的 DDR 经 CXL.mem 或另一颗 SoC 挂进来；编程简单，但域大小、互连带宽与 snoop 开销封顶。',
       value: '纵向 · 一致域',
     },
     'scale-out': {
       title: 'Scale-Out · 横向扩展',
       kind: '系统',
-      io: '节点间网络',
+      io: '节点间网络（NIC 挂 PCIe）',
       formula: [
-        '每节点独立一致性域与私有内存',
-        '互连：RoCE / InfiniBand（NIC 挂 PCIe）',
-        '软件：MPI / 集合通信 / RDMA',
+        '节点 = CPU + DDR（私有）+ PCIe IO + NIC',
+        'PCIe 带宽 ≥ 网络带宽，NIC 才不饿死',
+        '互连：RoCE / InfiniBand Switch',
       ],
-      meaning: 'Scale-Out 放弃跨节点硬件一致性换规模：节点数近似无上限，但跨节点通信要走网络栈，延迟与尾部抖动是主要瓶颈。',
+      meaning: 'Scale-Out 每个节点是一个独立一致性域：CPU 只一致地访问本节点 DDR，跨节点要走 NIC：CPU 把数据经 PCIe IO 交给 NIC，再经 RoCE / InfiniBand 网络送到对端；节点数近似无上限，但延迟从百纳秒级升到微秒级。',
       value: '横向 · 多节点',
     },
     'scale-in': {
       title: 'Scale-In · 池化 / 收敛',
       kind: '系统',
-      io: '资源池切分',
+      io: '资源池切分（CXL Switch）',
       formula: [
-        '把内存 / 加速器 / 存储收进资源池',
-        '互连：CXL Switch / 可组合背板 / 虚拟化',
+        '主机 = CPU + DDR + CXL IO → CXL Switch',
+        '池 = Memory Pool（DDR 池）+ Accel Pool（GPU 池）',
         '按租户与租期切分、回收',
       ],
-      meaning: 'Scale-In 关注利用率与弹性：资源不再固定绑在单机上，而是按需切分给租户；代价是池化延迟、碎片与隔离成本。',
+      meaning: 'Scale-In 把 DDR 与加速器从单机里解耦出来，收进 Memory Pool / Accel Pool：主机的 CPU 经 CXL IO 连到 CXL Switch，按需向池申请切片，租户之间靠隔离与 QoS 区分；代价是池化路径延迟、碎片与安全成本。',
       value: '向内 · 池化',
     },
   },

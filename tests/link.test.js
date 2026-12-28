@@ -626,7 +626,8 @@ test('4 KB 边界约束模型：规则、拆分算例与跨协议汇总', () => 
 test('Scale-Up / Scale-Out / Scale-In 系统模型：三种扩展方向对比', () => {
   const html = scaleModel({ link: { gen: 5, width: 16 } });
   for (const text of ['Scale-Up', 'Scale-Out', 'Scale-In', '一致性域', 'NVLink', 'RoCE', 'InfiniBand',
-    'CXL Switch', 'SR-IOV', '租户', '私有内存', '共享内存', '利用率', 'T_comm', 'T_fabric', 'PCIe P2P']) {
+    'CXL Switch', 'SR-IOV', '租户', '私有内存', '共享内存', '利用率', 'T_comm', 'T_fabric', 'PCIe P2P',
+    'CPU', 'DDR', 'PCIe IO', 'CXL IO', 'NIC', 'Memory Pool', 'Accel Pool', '节点构成']) {
     assert.ok(html.includes(text), `Scale 模型缺少 ${text}`);
   }
   for (const key of ['scale-up', 'scale-out', 'scale-in']) {

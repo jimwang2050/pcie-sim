@@ -226,11 +226,13 @@
         <h3>Scale-Up / Scale-Out / Scale-In 系统模型</h3>
         <p class="lead">补一个系统级扩展模型，说清三种扩展方向的区别、PCIe / CXL 在其中的角色，以及选型时的取舍。</p>
         <ul>
-          <li><span class="tag new">新增</span>三联面板图：Scale-Up（Compute ×4 经一致性互连共享内存）、Scale-Out（Node ×3 经 RoCE / IB 组网）、Scale-In（Memory Pool + Accel Pool 经 CXL Switch 切给租户），三块面板均可点击。</li>
-          <li><span class="tag new">新增</span>七维度对比表（方向、互连介质、一致性域、内存视图、时延量级、扩展上限、软件模型、主要瓶颈）。</li>
+          <li><span class="tag new">新增</span>三联面板图按硬件构成绘制：Scale-Up 两颗 SoC（CPU / DDR / PCIe IO / CXL IO）经 CXL / CCIX / CMN 互连共享 DDR；Scale-Out 节点（CPU / DDR 私有 / PCIe → NIC）经 RoCE / InfiniBand Switch 组网；Scale-In 租户主机（CPU / DDR / CXL IO）经 CXL Switch 共享 Memory Pool（DDR 池）/ Accel Pool（GPU 池），三块面板均可点击。</li>
+          <li><span class="tag new">新增</span>八维度对比表（方向、节点构成、互连介质、一致性域、内存视图、时延量级、扩展上限、软件模型、主要瓶颈）。</li>
           <li><span class="tag new">新增</span>PCIe / CXL 角色表：节点内 Scale-Up（P2P / CXL.mem / CXL.cache）、Scale-In（CXL Switch 池化、SR-IOV / MR-IOV）、Scale-Out（PCIe 上挂 NIC）、跨域（CXL 3.x Fabric / PBR、CML）。</li>
           <li><span class="tag new">新增</span>选择指南、容易混淆的点（三者常共存、Scale-In 的架构 / 运维两种语境）与三个量化公式。</li>
+          <li><span class="tag chg">优化</span>三块面板的浮窗同步改写，按 CPU / DDR / PCIe IO / CXL IO 说明每个器件在三种扩展里挂在谁身上（CXL.mem、PCIe → NIC、CXL Switch）。</li>
           <li><span class="tag test">验证</span>新增 1 个回归用例，共 145 项通过；24 → 25 个模型，1920 / 2560 / 3840 无横向溢出，390px 正常。</li>
+          <li><span class="tag fix">修复</span>「典型模型」菜单改为两列布局：25 个条目此前超出 540px 滚动区，Scale 条目被裁在折叠线下方看不见；现在全部条目无需滚动即可见、可直接点击。</li>
         </ul>
       </div>
     </article>
